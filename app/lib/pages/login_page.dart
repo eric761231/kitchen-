@@ -88,7 +88,11 @@ class _LoginPageState extends State<LoginPage> {
                         builder: (context) {
                           final cs = Theme.of(context).colorScheme;
                           return DecoratedBox(
-                            decoration: BoxDecoration(color: cs.primary, borderRadius: BorderRadius.circular(Radii.lg)),
+                            decoration: BoxDecoration(
+                              color: cs.surfaceContainerLow,
+                              borderRadius: BorderRadius.circular(Radii.lg),
+                              border: Border.all(color: kDarkStroke),
+                            ),
                             child: Padding(
                               padding: const EdgeInsets.symmetric(vertical: Space.xl),
                               child: Column(
@@ -97,7 +101,7 @@ class _LoginPageState extends State<LoginPage> {
                                   const SizedBox(height: Space.md),
                                   Text(
                                     '飽胃站',
-                                    style: Theme.of(context).textTheme.headlineMedium?.copyWith(color: cs.onPrimary, fontWeight: FontWeight.w700),
+                                    style: Theme.of(context).textTheme.headlineMedium?.copyWith(color: cs.onSurface, fontWeight: FontWeight.w700),
                                   ),
                                 ],
                               ),

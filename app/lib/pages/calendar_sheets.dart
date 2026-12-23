@@ -68,7 +68,7 @@ class _DaySheet extends StatelessWidget {
             TextButton(onPressed: () => Navigator.pop(context), child: const Text('先不要')),
             OutlinedButton(onPressed: () => Navigator.pop(context, true), child: Text('只取消 ${_dayText(date)}')),
             FilledButton(
-              style: FilledButton.styleFrom(minimumSize: const Size(96, 48)),
+              style: dangerActionStyle(Theme.of(context).colorScheme),
               onPressed: () => Navigator.pop(context, false),
               child: Text(l.repeating ? '取消之後全部' : '取消整筆'),
             ),

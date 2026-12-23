@@ -353,7 +353,7 @@ class GlassBox extends StatelessWidget {
             color: tint ?? kCardGray.withValues(alpha: 0.92),
             shape: RoundedRectangleBorder(
               borderRadius: r,
-              side: border ? BorderSide(color: Colors.white.withValues(alpha: 0.10)) : BorderSide.none,
+              side: border ? BorderSide(color: kDarkStroke) : BorderSide.none,
             ),
             clipBehavior: Clip.antiAlias,
             child: child,
@@ -376,11 +376,11 @@ class GlassBackdrop extends StatelessWidget {
       children: [
         const DecoratedBox(
           decoration: BoxDecoration(
-            gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFFF1F2F4), Color(0xFFD9DBE0)]),
+            gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [kBackdropTop, kBackdropBottom]),
           ),
         ),
-        Positioned(top: -80, right: -60, child: _Glow(color: const Color(0xFF8B8F97).withValues(alpha: 0.28), size: 260)),
-        Positioned(bottom: 80, left: -90, child: _Glow(color: const Color(0xFF16171A).withValues(alpha: 0.16), size: 300)),
+        Positioned(top: -80, right: -60, child: _Glow(color: kGlowLight, size: 260)),
+        Positioned(bottom: 80, left: -90, child: _Glow(color: kGlowDark, size: 300)),
         child,
       ],
     );
@@ -504,9 +504,27 @@ class DarkCard extends StatelessWidget {
       clipBehavior: clipBehavior,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(Radii.lg),
-        side: BorderSide(color: Colors.white.withValues(alpha: 0.10)),
+        side: BorderSide(color: kDarkStroke),
       ),
       child: child,
     ),
   );
+}
+
+/// 防重複送出：同一個 key 進行中時，再按一次會被忽略，按鈕也會停用
+class InFlight {
+  InFlight._();
+  static final ValueNotifier<Set<String>> _keys = ValueNotifier(<String>{});
+  static Listenable get listenable => _keys;
+  static bool has(String key) => _keys.value.contains(key);
+
+  static Future<void> run(String key, Future<void> Function() action) async {
+    if (has(key)) return;
+    _keys.value = {..._keys.value, key};
+    try {
+      await action();
+    } finally {
+      _keys.value = {..._keys.value}..remove(key);
+    }
+  }
 }

@@ -106,7 +106,7 @@ class _HomePageState extends State<HomePage> {
             title: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(_dests[_index].icon, size: 22, color: theme.colorScheme.onPrimary),
+                Icon(_dests[_index].icon, size: 22, color: theme.colorScheme.onSurface),
                 const SizedBox(width: 8),
                 Text(_dests[_index].label),
               ],
@@ -141,7 +141,7 @@ class _HomePageState extends State<HomePage> {
                   final cs = theme.colorScheme;
                   final u = widget.session.user;
                   return Container(
-                    color: cs.primary,
+                    color: cs.surfaceContainerLow,
                     padding: const EdgeInsets.fromLTRB(Space.xl, Space.xxl + Space.lg, Space.xl, Space.lg),
                     margin: const EdgeInsets.only(bottom: Space.sm),
                     child: Row(
@@ -152,8 +152,8 @@ class _HomePageState extends State<HomePage> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('飽胃站', style: theme.textTheme.titleLarge?.copyWith(color: cs.onPrimary)),
-                              if (u != null) Text(u.displayName, style: theme.textTheme.bodyMedium?.copyWith(color: cs.onPrimary.withValues(alpha: 0.85))),
+                              Text('飽胃站', style: theme.textTheme.titleLarge?.copyWith(color: cs.onSurface)),
+                              if (u != null) Text(u.displayName, style: theme.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
                             ],
                           ),
                         ),
@@ -232,10 +232,10 @@ class _QuickNav extends StatelessWidget {
                     label: label,
                     excludeSemantics: true,
                     child: Material(
-                      color: on ? theme.colorScheme.primary : Colors.white.withValues(alpha: 0.55),
+                      color: on ? theme.colorScheme.primary : kGlassFill,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(Radii.md),
-                        side: BorderSide(color: on ? Colors.transparent : Colors.white.withValues(alpha: 0.75)),
+                        side: BorderSide(color: on ? Colors.transparent : kGlassStroke),
                       ),
                       clipBehavior: Clip.antiAlias,
                       child: InkWell(

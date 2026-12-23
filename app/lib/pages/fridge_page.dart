@@ -55,7 +55,7 @@ class _FridgePageState extends State<FridgePage> {
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('先不要')),
           FilledButton(
-            style: FilledButton.styleFrom(minimumSize: const Size(96, 48)),
+            style: dangerActionStyle(Theme.of(context).colorScheme),
             onPressed: () => Navigator.pop(context, true),
             child: const Text('清除'),
           ),

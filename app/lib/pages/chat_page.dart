@@ -268,7 +268,7 @@ class _Bubble extends StatelessWidget {
         ? (cs.primary, cs.onPrimary)
         : assistant
         ? (cs.tertiaryContainer, cs.onTertiaryContainer)
-        : (kCardGray.withValues(alpha: 0.92), Colors.white);
+        : (kSurfaceMid.withValues(alpha: 0.9), cs.onSurface);
     // 不對稱圓角：靠發話者那一側的下角收小，像對話框的尖角
     final radius = BorderRadius.only(
       topLeft: const Radius.circular(Radii.lg),
@@ -415,7 +415,7 @@ class _Glass extends StatelessWidget {
       decoration: BoxDecoration(
         color: color,
         borderRadius: radius,
-        border: glass ? Border.all(color: Colors.white.withValues(alpha: 0.10)) : null,
+        border: glass ? Border.all(color: kDarkStroke) : null,
       ),
       child: child,
     );

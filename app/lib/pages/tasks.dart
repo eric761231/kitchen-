@@ -67,37 +67,40 @@ class TaskCard extends StatelessWidget {
 
   Future<void> _advance(BuildContext context, SupplyTask t) async {
     final messenger = ScaffoldMessenger.of(context);
-    try {
-      final updated = await store.advanceTask(t);
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text('已標記為${statusLabel(updated.status)}'),
-            duration: const Duration(seconds: 5),
-            action: SnackBarAction(
-              label: '復原',
-              onPressed: () async {
-                // 卡片可能已經不在畫面上，所以用先取好的 messenger
-                try {
-                  await store.undoTask(updated);
-                } catch (e) {
-                  messenger.showSnackBar(SnackBar(content: Text(describeError(e))));
-                }
-              },
+    await InFlight.run('task:${t.id}', () async {
+      try {
+        final updated = await store.advanceTask(t);
+        messenger
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text('已標記為${statusLabel(updated.status)}'),
+              duration: const Duration(seconds: 5),
+              action: SnackBarAction(
+                label: '復原',
+                onPressed: () async {
+                  // 卡片可能已經不在畫面上，所以用先取好的 messenger
+                  try {
+                    await store.undoTask(updated);
+                  } catch (e) {
+                    messenger.showSnackBar(SnackBar(content: Text(describeError(e))));
+                  }
+                },
+              ),
             ),
-          ),
-        );
-    } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(describeError(e))));
-    }
+          );
+      } catch (e) {
+        messenger.showSnackBar(SnackBar(content: Text(describeError(e))));
+      }
+    });
   }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: store,
+    listenable: Listenable.merge([store, InFlight.listenable]),
     builder: (context, _) {
       final t = store.tasks[task.id] ?? task;
+      final busy = InFlight.has('task:${task.id}');
       final theme = darkCardTheme(Theme.of(context));
       final muted = theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
       final image = t.image;
@@ -173,8 +176,8 @@ class TaskCard extends StatelessWidget {
                   Align(
                     alignment: Alignment.centerRight,
                     child: FilledButton.icon(
-                      style: FilledButton.styleFrom(backgroundColor: kCursorCream, foregroundColor: kInk, minimumSize: const Size(0, 48)),
-                      onPressed: () => _advance(context, t),
+                      style: primaryActionStyle(),
+                      onPressed: busy ? null : () => _advance(context, t),
                       icon: Icon(t.status == 'pending' ? Icons.local_shipping_outlined : Icons.inventory_outlined),
                       label: Text(action),
                     ),

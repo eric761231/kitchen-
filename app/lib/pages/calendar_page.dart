@@ -420,7 +420,7 @@ class _SuggestionCard extends StatelessWidget {
     final colors = context.status;
     final full = s.present == s.staff;
     return DarkCard(
-      color: best ? const Color(0xFF3A3D44) : null,
+      color: best ? kPanelRaised : null,
       child: Padding(
         padding: const EdgeInsets.all(Space.md),
         child: Row(
@@ -472,7 +472,7 @@ class _SuggestionCard extends StatelessWidget {
             ),
             IconButton.filled(
               tooltip: '提供這天的點心',
-              style: IconButton.styleFrom(backgroundColor: kCursorCream, foregroundColor: kInk),
+              style: primaryActionStyle(compact: false),
               onPressed: () => showSnackSheet(context, store, s.date),
               icon: const Icon(Icons.add),
             ),
@@ -525,7 +525,7 @@ Future<void> _cancelSnack(BuildContext context, CalendarStore store, SnackDay sn
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('先不要')),
         FilledButton(
-          style: FilledButton.styleFrom(minimumSize: const Size(96, 48)),
+          style: dangerActionStyle(Theme.of(context).colorScheme),
           onPressed: () => Navigator.pop(context, true),
           child: const Text('取消點心'),
         ),

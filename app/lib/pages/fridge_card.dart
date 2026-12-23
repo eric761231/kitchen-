@@ -86,16 +86,18 @@ class FridgeCard extends StatelessWidget {
     SnackBarAction? Function(FridgeItem)? undo,
   }) async {
     final messenger = ScaffoldMessenger.of(context);
-    try {
-      final updated = await action();
-      if (done != null) {
-        messenger
-          ..hideCurrentSnackBar()
-          ..showSnackBar(SnackBar(content: Text(done(updated)), duration: const Duration(seconds: 5), action: undo?.call(updated)));
+    await InFlight.run('fridge:${item.id}', () async {
+      try {
+        final updated = await action();
+        if (done != null) {
+          messenger
+            ..hideCurrentSnackBar()
+            ..showSnackBar(SnackBar(content: Text(done(updated)), duration: const Duration(seconds: 5), action: undo?.call(updated)));
+        }
+      } catch (e) {
+        messenger.showSnackBar(SnackBar(content: Text(describeError(e))));
       }
-    } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(describeError(e))));
-    }
+    });
   }
 
   Future<void> _keep(BuildContext context, FridgeItem i) async {
@@ -122,11 +124,7 @@ class FridgeCard extends StatelessWidget {
         content: Text(mine ? '丟掉後無法復原。' : '丟掉後無法復原，物主${i.ownerName}會收到通知。'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-          FilledButton(
-            style: FilledButton.styleFrom(minimumSize: const Size(96, 48)),
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('丟掉'),
-          ),
+          FilledButton(style: dangerActionStyle(Theme.of(context).colorScheme), onPressed: () => Navigator.pop(context, true), child: const Text('丟掉')),
         ],
       ),
     );
@@ -136,8 +134,9 @@ class FridgeCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: store,
+    listenable: Listenable.merge([store, InFlight.listenable]),
     builder: (context, _) {
+      final busy = InFlight.has('fridge:${item.id}');
       final i = store.fridge[item.id] ?? item;
       final theme = darkCardTheme(Theme.of(context));
       final muted = theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
@@ -208,28 +207,36 @@ class FridgeCard extends StatelessWidget {
                     children: [
                       TextButton.icon(
                         style: TextButton.styleFrom(foregroundColor: theme.colorScheme.error),
-                        onPressed: () => _discard(context, i),
+                        onPressed: busy ? null : () => _discard(context, i),
                         icon: const Icon(Icons.delete_outline),
                         label: const Text('丟掉'),
                       ),
                       if (i.status == 'review')
                         TextButton.icon(
-                          onPressed: () async {
-                            await showRegisterSheet(context, store, item: i);
-                          },
+                          onPressed: busy
+                              ? null
+                              : () async {
+                                  await showRegisterSheet(context, store, item: i);
+                                },
                           icon: const Icon(Icons.edit_calendar_outlined),
                           label: const Text('補日期'),
                         )
                       else
-                        TextButton.icon(onPressed: () => _keep(context, i), icon: const Icon(Icons.event_repeat_outlined), label: const Text('保留到…')),
-                      FilledButton.icon(
-                        style: FilledButton.styleFrom(backgroundColor: kCursorCream, foregroundColor: kInk, minimumSize: const Size(0, 48)),
-                        onPressed: () => _run(
-                          context,
-                          () => store.takeItem(i),
-                          done: (_) => '已標記為拿走「${i.name}」',
-                          undo: (u) => SnackBarAction(label: '復原', onPressed: () => _run(context, () => store.undoTake(u))),
+                        TextButton.icon(
+                          onPressed: busy ? null : () => _keep(context, i),
+                          icon: const Icon(Icons.event_repeat_outlined),
+                          label: const Text('保留到…'),
                         ),
+                      FilledButton.icon(
+                        style: primaryActionStyle(),
+                        onPressed: busy
+                            ? null
+                            : () => _run(
+                                context,
+                                () => store.takeItem(i),
+                                done: (_) => '已標記為拿走「${i.name}」',
+                                undo: (u) => SnackBarAction(label: '復原', onPressed: () => _run(context, () => store.undoTake(u))),
+                              ),
                         icon: const Icon(Icons.shopping_basket_outlined),
                         label: const Text('我拿走了'),
                       ),
@@ -244,7 +251,7 @@ class FridgeCard extends StatelessWidget {
                         foregroundColor: theme.colorScheme.onError,
                         minimumSize: const Size(0, 48),
                       ),
-                      onPressed: () => _discard(context, i),
+                      onPressed: busy ? null : () => _discard(context, i),
                       icon: const Icon(Icons.delete_outline),
                       label: const Text('已過期，丟掉'),
                     ),

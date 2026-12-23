@@ -21,12 +21,44 @@ abstract final class Radii {
 }
 
 /// 品牌主色（暖橘）
-const Color kInk = Color(0xFF16171A); // 深黑：主色
+const Color kInk = Color(0xFF111215); // 最底層背景的深炭黑；也當亮色按鈕上的字色
 /// 手機觸控游標：亮米黃
 const Color kCursorCream = Color(0xFFFFF0B8);
 
 /// 卡片：全深灰
-const Color kCardGray = Color(0xFF2A2C31);
+const Color kCardGray = Color(0xFF181A1F);
+
+/// 列表項目、輸入框的底色（比卡片亮一階）
+const Color kSurfaceMid = Color(0xFF20232A);
+
+/// 主按鈕與選取狀態：柔霧白
+const Color kAccent = Color(0xFFECEEF2);
+
+/// 深灰卡片上的次級面板／被強調的卡片底色
+const Color kPanelRaised = Color(0xFF292D36);
+
+/// 毛玻璃：淺色面板（頁面上的半透明白）與亮邊線、深色卡片的細邊線
+final Color kGlassFill = Colors.white.withValues(alpha: 0.06);
+final Color kGlassStroke = Colors.white.withValues(alpha: 0.14);
+final Color kDarkStroke = Colors.white.withValues(alpha: 0.08);
+
+/// 頁面背景漸層與兩團柔光（只給 GlassBackdrop 用）
+const Color kBackdropTop = Color(0xFF1A1C22);
+const Color kBackdropBottom = Color(0xFF0D0E11);
+final Color kGlowLight = const Color(0xFF6B7690).withValues(alpha: 0.22);
+final Color kGlowDark = const Color(0xFF3B4357).withValues(alpha: 0.30);
+
+/// 深灰卡片上的主動作按鈕（米黃底深黑字）；Filled 與 IconButton.filled 共用
+ButtonStyle primaryActionStyle({bool compact = true}) => ButtonStyle(
+  backgroundColor: const WidgetStatePropertyAll(kAccent),
+  foregroundColor: const WidgetStatePropertyAll(kInk),
+  minimumSize: compact ? const WidgetStatePropertyAll(Size(0, 48)) : null,
+);
+
+/// 危險動作（丟掉、清除）：錯誤色底配 onError 字
+ButtonStyle dangerActionStyle(ColorScheme cs) =>
+    FilledButton.styleFrom(backgroundColor: cs.error, foregroundColor: cs.onError, minimumSize: const Size(96, 48));
+
 const Color kBrandOrange = Color(0xFFC94F22);
 
 /// 內容最大寬度（桌機寬螢幕時置中）
@@ -68,10 +100,10 @@ class StatusColors extends ThemeExtension<StatusColors> {
   final StatusTone danger; // 過期／危險
 
   static StatusColors from(ColorScheme cs) => StatusColors(
-    pending: const StatusTone(Color(0xFF7A5B00), Color(0xFFFFEFB3)),
-    ordered: const StatusTone(Color(0xFF1F4E8C), Color(0xFFDCE8FA)),
-    done: const StatusTone(Color(0xFF1B6B2F), Color(0xFFD5F0D9)),
-    danger: StatusTone(cs.onErrorContainer, cs.errorContainer),
+    pending: const StatusTone(Color(0xFFFBBF24), Color(0x29FBBF24)),
+    ordered: const StatusTone(Color(0xFF7DB3FF), Color(0x297DB3FF)),
+    done: const StatusTone(Color(0xFF4ADE80), Color(0x294ADE80)),
+    danger: const StatusTone(Color(0xFFF87171), Color(0x29F87171)),
   );
 
   @override
@@ -88,32 +120,38 @@ extension ThemeTokens on BuildContext {
 
 ThemeData buildTheme() {
   // 品牌色：暖橘（食慾）為主、青綠為輔、芥末黃點綴；背景是暖米白，卡片純白，扁平無陰影
-  final cs = ColorScheme.fromSeed(seedColor: kBrandOrange).copyWith(
-    primary: kInk,
-    onPrimary: Colors.white,
-    primaryContainer: const Color(0xFFE3E4E7),
-    onPrimaryContainer: kInk,
-    secondary: const Color(0xFF3A3D44),
-    onSecondary: Colors.white,
-    secondaryContainer: const Color(0xFFD3D5DA),
-    onSecondaryContainer: kInk,
-    tertiary: const Color(0xFF8A6A00),
-    tertiaryContainer: const Color(0xFFFCEBB0),
-    onTertiaryContainer: const Color(0xFF3F3000),
-    surface: const Color(0xFFE9EAED),
-    onSurface: const Color(0xFF17181A),
-    onSurfaceVariant: const Color(0xFF5E6168),
-    surfaceContainerLowest: const Color(0xFFF6F7F8),
-    surfaceContainerLow: const Color(0xFFEFF0F2),
-    surfaceContainer: const Color(0xFFE6E7EA),
-    surfaceContainerHigh: const Color(0xFFDDDEE2),
-    surfaceContainerHighest: const Color(0xFFD3D5DA),
-    outline: const Color(0xFF8B8F97),
-    outlineVariant: const Color(0xFFD0D2D8),
+  final cs = ColorScheme.fromSeed(seedColor: kBrandOrange, brightness: Brightness.dark).copyWith(
+    primary: kAccent,
+    onPrimary: kInk,
+    primaryContainer: kPanelRaised,
+    onPrimaryContainer: const Color(0xFFF2F3F5),
+    secondary: const Color(0xFFB4B8C0),
+    onSecondary: kInk,
+    secondaryContainer: kPanelRaised,
+    onSecondaryContainer: const Color(0xFFF2F3F5),
+    tertiary: const Color(0xFFFBBF24),
+    tertiaryContainer: const Color(0xFF3A3010),
+    onTertiaryContainer: const Color(0xFFFBD971),
+    error: const Color(0xFFF87171),
+    onError: kInk,
+    errorContainer: const Color(0xFF4A2024),
+    onErrorContainer: const Color(0xFFFFB4AB),
+    surface: kInk,
+    onSurface: const Color(0xFFF2F3F5),
+    onSurfaceVariant: const Color(0xFF9EA4B0),
+    surfaceContainerLowest: kInk,
+    surfaceContainerLow: kCardGray,
+    surfaceContainer: kSurfaceMid,
+    surfaceContainerHigh: kPanelRaised,
+    surfaceContainerHighest: const Color(0xFF323744),
+    outline: const Color(0x3DFFFFFF),
+    outlineVariant: const Color(0x14FFFFFF),
+    inverseSurface: kAccent,
+    onInverseSurface: kInk,
   );
   final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.md));
   final bigShape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.lg));
-  final base = ThemeData(colorScheme: cs, useMaterial3: true);
+  final base = ThemeData(colorScheme: cs, useMaterial3: true, brightness: Brightness.dark);
   // 標題統一加粗一級，層級靠字重而不是放大字體
   final text = base.textTheme.copyWith(
     titleLarge: base.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
@@ -135,28 +173,28 @@ ThemeData buildTheme() {
     extensions: [StatusColors.from(cs)],
     // 頂欄：品牌橘底白字，一眼認得出是飽胃站
     appBarTheme: AppBarTheme(
-      backgroundColor: cs.primary,
-      foregroundColor: cs.onPrimary,
+      backgroundColor: cs.surface,
+      foregroundColor: cs.onSurface,
       surfaceTintColor: Colors.transparent,
       scrolledUnderElevation: 0,
       systemOverlayStyle: SystemUiOverlayStyle.light,
-      iconTheme: IconThemeData(color: cs.onPrimary),
-      actionsIconTheme: IconThemeData(color: cs.onPrimary),
-      titleTextStyle: text.titleLarge?.copyWith(color: cs.onPrimary),
+      iconTheme: IconThemeData(color: cs.onSurface),
+      actionsIconTheme: IconThemeData(color: cs.onSurface),
+      titleTextStyle: text.titleLarge?.copyWith(color: cs.onSurface),
     ),
     badgeTheme: const BadgeThemeData(backgroundColor: Color(0xFFFFD166), textColor: Color(0xFF2B2622)),
-    // 卡片：白底＋細邊線，浮在淡色背景上
+    // 卡片：深炭灰＋細亮邊線，不用陰影
     cardTheme: CardThemeData(
       elevation: 0,
-      color: Colors.white.withValues(alpha: 0.55),
+      color: kCardGray,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(Radii.lg),
-        side: BorderSide(color: Colors.white.withValues(alpha: 0.7)),
+        side: BorderSide(color: kDarkStroke),
       ),
       margin: EdgeInsets.zero,
     ),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: cs.surfaceContainerLowest,
+      backgroundColor: cs.surfaceContainerLow,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       height: 68,
@@ -166,7 +204,7 @@ ThemeData buildTheme() {
       ),
     ),
     bottomSheetTheme: BottomSheetThemeData(
-      backgroundColor: cs.surfaceContainerLowest,
+      backgroundColor: cs.surfaceContainer,
       surfaceTintColor: Colors.transparent,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
     ),
@@ -177,7 +215,7 @@ ThemeData buildTheme() {
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: cs.surfaceContainerLow,
+      fillColor: cs.surfaceContainer,
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(Radii.md), borderSide: BorderSide.none),
       enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(Radii.md), borderSide: BorderSide.none),
       focusedBorder: OutlineInputBorder(
@@ -207,35 +245,10 @@ ThemeData buildTheme() {
       contentPadding: EdgeInsets.symmetric(horizontal: Space.lg),
       minVerticalPadding: Space.md,
     ),
-    dialogTheme: DialogThemeData(shape: bigShape, backgroundColor: cs.surfaceContainerLowest),
+    dialogTheme: DialogThemeData(shape: bigShape, backgroundColor: cs.surfaceContainer),
     snackBarTheme: SnackBarThemeData(behavior: SnackBarBehavior.floating, shape: shape),
   );
 }
 
-/// 深灰卡片內的主題：文字與圖示翻成淺色，主色翻成亮色，其餘元件照舊可用
-ThemeData darkCardTheme(ThemeData base) {
-  const light = Color(0xFFF2F3F5);
-  const muted = Color(0xFFB4B8C0);
-  final cs = base.colorScheme.copyWith(
-    onSurface: light,
-    onSurfaceVariant: muted,
-    primary: light,
-    onPrimary: kInk,
-    primaryContainer: const Color(0xFF3A3D44),
-    onPrimaryContainer: light,
-    secondaryContainer: const Color(0xFF3A3D44),
-    onSecondaryContainer: light,
-    error: const Color(0xFFFF8A80),
-    outlineVariant: const Color(0xFF45484F),
-    surfaceContainerLow: const Color(0xFF34363C),
-    surfaceContainerHigh: const Color(0xFF3A3D44),
-  );
-  return base.copyWith(
-    colorScheme: cs,
-    textTheme: base.textTheme.apply(bodyColor: light, displayColor: light),
-    iconTheme: const IconThemeData(color: light),
-    listTileTheme: const ListTileThemeData(iconColor: light, textColor: light),
-    hoverColor: Colors.white.withValues(alpha: 0.08),
-    dividerColor: const Color(0xFF45484F),
-  );
-}
+/// 整個 App 已是深色主題，卡片內不需要再翻色；保留這個函式讓既有呼叫點不用改。
+ThemeData darkCardTheme(ThemeData base) => base;
