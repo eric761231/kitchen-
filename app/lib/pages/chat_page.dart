@@ -138,7 +138,7 @@ class _ChatViewState extends State<ChatView> {
                   message: m,
                   mine: m.senderId == widget.store.me,
                   showName: newDay || prev.senderId != m.senderId,
-                  readCount: m.seq == null ? 0 : room.readCount(m.seq!, widget.store.me),
+                  room: room,
                   onRetry: () => widget.store.retry(room, m),
                   onDiscard: () => widget.store.discard(room, m),
                 ),
@@ -219,7 +219,7 @@ class _Bubble extends StatelessWidget {
     required this.message,
     required this.mine,
     required this.showName,
-    required this.readCount,
+    required this.room,
     required this.onRetry,
     required this.onDiscard,
   });
@@ -227,7 +227,7 @@ class _Bubble extends StatelessWidget {
   final ChatMessage message;
   final bool mine;
   final bool showName;
-  final int readCount;
+  final ChatRoom room;
   final VoidCallback onRetry;
   final VoidCallback onDiscard;
 
@@ -237,10 +237,18 @@ class _Bubble extends StatelessWidget {
       crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (mine && readCount > 0)
-          Tooltip(
-            message: '$readCount 人已讀',
-            child: Text('已讀 $readCount', style: style?.copyWith(fontWeight: FontWeight.w600)),
+        if (mine)
+          ValueListenableBuilder<int>(
+            valueListenable: room.readsVersion,
+            builder: (context, _, _) {
+              final n = room.readCount(message.seq!, store.me);
+              return n == 0
+                  ? const SizedBox.shrink()
+                  : Tooltip(
+                      message: '$n 人已讀',
+                      child: Text('已讀 $n', style: style?.copyWith(fontWeight: FontWeight.w600)),
+                    );
+            },
           ),
         Text(_clock(message.createdAt), style: style),
       ],

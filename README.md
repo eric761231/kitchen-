@@ -1,4 +1,4 @@
-# 辦公室廚房管理系統
+# 飽胃站（辦公室廚房管理系統）
 
 自製 PWA（Flutter 網頁版）＋ Rust 後端 ＋ n8n ＋ SQLite，架在這台 Windows 電腦上。計畫與進度見 [PLAN.md](PLAN.md)。
 

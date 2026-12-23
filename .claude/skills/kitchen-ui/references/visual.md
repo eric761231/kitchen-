@@ -19,7 +19,9 @@
 
 ## 顏色
 
-主色為 teal，由 `ColorScheme.fromSeed` 產生，四層結構：
+品牌名「飽胃站」。主色為暖橘 `kBrandOrange`（#C94F22，食慾感）、輔色青綠（secondary）、點綴芥末黃（tertiary）；背景是暖米白，卡片純白＋細邊線，扁平無陰影。色票在 `buildTheme()` 以 `ColorScheme.fromSeed(...).copyWith(...)` 明確指定，Widget 一律取 `colorScheme`，不寫死色碼。
+
+四層結構：
 
 | 層 | ColorScheme | 用途 |
 |---|---|---|

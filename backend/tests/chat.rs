@@ -335,7 +335,7 @@ async fn push_is_encrypted_signed_and_skips_sender() {
     send(&t, &amy, &group, "酒精用完了").await;
 
     let (headers, note) = bob_phone.next().await;
-    assert_eq!(note, json!({ "title": "廚房群組", "body": "amy 名稱：酒精用完了", "room_id": group }));
+    assert_eq!(note, json!({ "title": "飽胃站", "body": "amy 名稱：酒精用完了", "room_id": group }));
     assert_eq!(headers["content-encoding"], "aes128gcm");
     amy_phone.expect_silence().await;
 

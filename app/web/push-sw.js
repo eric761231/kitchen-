@@ -11,7 +11,7 @@ self.addEventListener('push', (event) => {
     // 內容無法解析也一定要顯示通知，否則 iOS 會取消這台裝置的訂閱
   }
   event.waitUntil(
-    self.registration.showNotification(data.title || '辦公室廚房', {
+    self.registration.showNotification(data.title || '飽胃站', {
       body: data.body || '有新訊息',
       icon: 'icons/Icon-192.png',
       tag: data.room_id, // 同一聊天室只保留最新一則，不洗版

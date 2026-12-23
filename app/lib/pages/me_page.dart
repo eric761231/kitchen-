@@ -17,7 +17,7 @@ class MePage extends StatelessWidget {
     PushStatus.checking: '檢查中…',
     PushStatus.unsupported: '這個瀏覽器不支援通知',
     PushStatus.needsInstall: '先用 Safari「分享」→「加入主畫面」，再從圖示開啟 App',
-    PushStatus.blocked: '通知被封鎖了，請到手機設定允許「廚房」的通知',
+    PushStatus.blocked: '通知被封鎖了，請到手機設定允許「飽胃站」的通知',
     PushStatus.off: '已關閉',
     PushStatus.on: '已開啟，App 關著也收得到',
   };

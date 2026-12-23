@@ -220,8 +220,15 @@ class ChatStore extends ChangeNotifier with WidgetsBindingObserver {
         if (r == null) return;
         final user = e['user_id'] as String;
         final seq = e['last_read_seq'] as int;
-        r.reads[user] = max(r.reads[user] ?? 0, seq);
-        if (user == me && seq >= r.counted) r.unread = 0; // 在另一台裝置讀過
+        final before = r.reads[user] ?? 0;
+        r.reads[user] = max(before, seq);
+        if (user == me && seq >= r.counted) {
+          r.unread = 0; // 在另一台裝置讀過
+        } else {
+          // 別人讀了：只更新已讀數，不重畫訊息列表
+          if (seq > before) r.readsVersion.value++;
+          return;
+        }
     }
     _changed();
   }

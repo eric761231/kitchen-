@@ -19,6 +19,9 @@ abstract final class Radii {
   static const double lg = 16;
 }
 
+/// 品牌主色（暖橘）
+const Color kBrandOrange = Color(0xFFC94F22);
+
 /// 內容最大寬度（桌機寬螢幕時置中）
 const double kMaxContentWidth = 600;
 
@@ -58,8 +61,8 @@ class StatusColors extends ThemeExtension<StatusColors> {
   final StatusTone danger; // 過期／危險
 
   static StatusColors from(ColorScheme cs) => StatusColors(
-    pending: const StatusTone(Color(0xFF8A5300), Color(0xFFFFE8C7)),
-    ordered: StatusTone(cs.onSecondaryContainer, cs.secondaryContainer),
+    pending: const StatusTone(Color(0xFF7A5B00), Color(0xFFFFEFB3)),
+    ordered: const StatusTone(Color(0xFF1F4E8C), Color(0xFFDCE8FA)),
     done: const StatusTone(Color(0xFF1B6B2F), Color(0xFFD5F0D9)),
     danger: StatusTone(cs.onErrorContainer, cs.errorContainer),
   );
@@ -77,7 +80,30 @@ extension ThemeTokens on BuildContext {
 }
 
 ThemeData buildTheme() {
-  final cs = ColorScheme.fromSeed(seedColor: Colors.teal);
+  // 品牌色：暖橘（食慾）為主、青綠為輔、芥末黃點綴；背景是暖米白，卡片純白，扁平無陰影
+  final cs = ColorScheme.fromSeed(seedColor: kBrandOrange).copyWith(
+    primary: kBrandOrange,
+    onPrimary: Colors.white,
+    primaryContainer: const Color(0xFFFFE1D3),
+    onPrimaryContainer: const Color(0xFF5A1F08),
+    secondary: const Color(0xFF1F7A6D),
+    onSecondary: Colors.white,
+    secondaryContainer: const Color(0xFFD3EEE8),
+    onSecondaryContainer: const Color(0xFF0B3D36),
+    tertiary: const Color(0xFF8A6A00),
+    tertiaryContainer: const Color(0xFFFCEBB0),
+    onTertiaryContainer: const Color(0xFF3F3000),
+    surface: const Color(0xFFFBF6F0),
+    onSurface: const Color(0xFF2B2622),
+    onSurfaceVariant: const Color(0xFF6B625A),
+    surfaceContainerLowest: Colors.white,
+    surfaceContainerLow: const Color(0xFFF6F0E9),
+    surfaceContainer: const Color(0xFFF1EAE1),
+    surfaceContainerHigh: const Color(0xFFEBE3D8),
+    surfaceContainerHighest: const Color(0xFFE4DBCF),
+    outline: const Color(0xFF9C9188),
+    outlineVariant: const Color(0xFFE0D6CA),
+  );
   final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.md));
   final bigShape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.lg));
   final base = ThemeData(colorScheme: cs, useMaterial3: true);

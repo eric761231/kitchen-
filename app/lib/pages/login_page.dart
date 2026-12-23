@@ -81,7 +81,7 @@ class _LoginPageState extends State<LoginPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text('辦公室廚房', style: Theme.of(context).textTheme.headlineMedium, textAlign: TextAlign.center),
+                    Text('飽胃站', style: Theme.of(context).textTheme.headlineMedium, textAlign: TextAlign.center),
                     const SizedBox(height: Space.xl),
                     TextField(
                       controller: _username,

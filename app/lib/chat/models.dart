@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'dart:typed_data';
 
 /// 已上傳的照片；寬高用來在載入前先保留版面
@@ -218,6 +219,9 @@ class ChatRoom {
 
   /// 使用者 → 讀到的 seq
   final Map<String, int> reads = {};
+
+  /// 有人讀過新訊息時加一。只有氣泡上的「已讀 N」監聽它，不會重畫整個對話
+  final ValueNotifier<int> readsVersion = ValueNotifier(0);
 
   /// 已送達的訊息，由舊到新
   final List<ChatMessage> messages = [];

@@ -37,7 +37,7 @@ use crate::{
 const MAX_BODY_CHARS: usize = 4000;
 const PAGE_SIZE: i64 = 50;
 pub(crate) const ASSISTANT_NAME: &str = "小助手";
-const GROUP_NAME: &str = "廚房群組";
+const GROUP_NAME: &str = "飽胃站";
 /// App 在前景時每 15 秒回報一次；超過這個時間沒回報就視為不在畫面上，改發推播。
 const VISIBLE_TTL: Duration = Duration::from_secs(25);
 const PING_EVERY: Duration = Duration::from_secs(25);

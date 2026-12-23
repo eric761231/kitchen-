@@ -1,4 +1,4 @@
-# 辦公室廚房：整套服務（Docker 版，備用）
+# 飽胃站：整套服務（Docker 版，備用）
 # 目前計畫是直接在 Windows 上執行（見 README「部署」）；之後要搬到有 Docker 的主機時用這份。
 # 用法：cp .env.example .env（填好後）→ docker compose up -d --build
 # 對外只透過 cloudflared（Cloudflare Tunnel），主機不用開任何防火牆埠。

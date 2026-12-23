@@ -1,11 +1,11 @@
 {
-    "name": "辦公室廚房",
-    "short_name": "廚房",
+    "name": "飽胃站",
+    "short_name": "飽胃站",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#009688",
-    "theme_color": "#009688",
-    "description": "辦公室廚房管理：聊天、耗材回報、冰箱與點心提醒", "lang": "zh-TW",
+    "background_color": "#C94F22",
+    "theme_color": "#C94F22",
+    "description": "飽胃站：聊天、耗材回報、冰箱與點心提醒", "lang": "zh-TW",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

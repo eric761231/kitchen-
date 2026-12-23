@@ -19,7 +19,7 @@ class KitchenApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: '辦公室廚房',
+      title: '飽胃站',
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
       // 日期選擇器等內建元件顯示繁體中文
