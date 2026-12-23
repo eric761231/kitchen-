@@ -66,20 +66,15 @@ impl TestApp {
         (status, json)
     }
 
-    pub async fn create_user(&self, username: &str, role: &str) -> String {
-        let req = api::CreateUserReq { username: username.into(), display_name: format!("{username} 名稱"), role: role.into(), employee_no: None };
-        api::create_user_with_invite(&self.db, &req).await.unwrap().invite_code
+    pub async fn create_user(&self, username: &str, role: &str) {
+        let req = api::CreateUserReq { username: username.into(), display_name: format!("{username} 名稱"), role: role.into(), employee_no: None, password: "password123".into() };
+        api::create_user(&self.db, &req).await.unwrap();
     }
 
-    pub async fn redeem(&self, code: &str, password: &str) -> (StatusCode, Value) {
-        self.call("POST", "/api/auth/redeem", None, Some(json!({ "code": code, "password": password, "device_name": "測試手機", "platform": "ios" })))
-            .await
-    }
-
-    /// 建立帳號並完成首次啟用，回傳 (access, refresh)
+    /// 建立帳號並登入，回傳 (access, refresh)
     pub async fn onboard(&self, username: &str, role: &str) -> (String, String) {
-        let code = self.create_user(username, role).await;
-        let (s, v) = self.redeem(&code, "password123").await;
+        self.create_user(username, role).await;
+        let (s, v) = self.login(username, "password123").await;
         assert_eq!(s, StatusCode::OK, "{v}");
         (v["access_token"].as_str().unwrap().into(), v["refresh_token"].as_str().unwrap().into())
     }

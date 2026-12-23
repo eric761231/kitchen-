@@ -21,13 +21,12 @@ type Tx<'a> = sqlx::Transaction<'a, sqlx::Sqlite>;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/health", get(health))
-        .route("/api/auth/redeem", post(redeem))
         .route("/api/auth/login", post(login))
         .route("/api/auth/refresh", post(refresh))
         .route("/api/auth/logout", post(logout))
         .route("/api/me", get(me))
-        .route("/api/admin/users", get(list_users).post(create_user))
-        .route("/api/admin/users/{id}/invite", post(reissue_invite))
+        .route("/api/admin/users", get(list_users).post(create_user_route))
+        .route("/api/admin/users/{id}/password", post(reset_password))
         .route("/api/admin/users/{id}/disable", post(disable_user))
         .route("/api/admin/devices", get(list_devices))
         .route("/api/admin/devices/{id}/revoke", post(revoke_device))
@@ -48,14 +47,6 @@ pub struct DeviceInfo {
     pub device_name: String,
     #[serde(default)]
     pub platform: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct RedeemReq {
-    pub code: String,
-    pub password: String,
-    #[serde(flatten)]
-    pub device: DeviceInfo,
 }
 
 #[derive(Debug, Deserialize)]
@@ -126,44 +117,6 @@ async fn create_device_and_tokens(tx: &mut Tx<'_>, state: &AppState, user: UserV
     .await?;
     let access_token = auth::issue_access_token(&state.config.jwt_secret, user.id, device_id)?;
     Ok(TokenResp { access_token, refresh_token, expires_in: auth::ACCESS_TTL_SECS, user })
-}
-
-/// 首次使用：輸入邀請碼與自訂密碼，同時綁定這台裝置。
-async fn redeem(State(state): State<AppState>, headers: HeaderMap, Json(req): Json<RedeemReq>) -> AppResult<Json<TokenResp>> {
-    state.limiter.check(&format!("redeem:{}", auth::client_ip(&headers)))?;
-    validate_password(&req.password)?;
-    let (device_name, platform) = validate_device(&req.device)?;
-    let code_hash = auth::sha256_hex(&auth::normalize_invite_code(&req.code));
-    let password_hash = auth::hash_password(&req.password)?;
-    let now = Utc::now();
-
-    let mut tx = state.db.begin().await?;
-    // 原子地「用掉」邀請碼：已用過或過期就拿不到列。
-    let used: Option<(Uuid,)> = sqlx::query_as(
-        "UPDATE invites SET used_at = ?2
-         WHERE code_hash = ?1 AND used_at IS NULL AND expires_at > ?2
-         RETURNING user_id",
-    )
-    .bind(&code_hash)
-    .bind(now)
-    .fetch_optional(&mut *tx)
-    .await?;
-    let invalid = || AppError::BadRequest("邀請碼無效或已過期".into());
-    let (user_id,) = used.ok_or_else(invalid)?;
-
-    let user: Option<UserView> = sqlx::query_as(
-        "UPDATE users SET password_hash = ?2 WHERE id = ?1 AND disabled_at IS NULL
-         RETURNING id, username, display_name, role",
-    )
-    .bind(user_id)
-    .bind(&password_hash)
-    .fetch_optional(&mut *tx)
-    .await?;
-    let user = user.ok_or_else(invalid)?;
-
-    let resp = create_device_and_tokens(&mut tx, &state, user, &device_name, &platform).await?;
-    tx.commit().await?;
-    Ok(Json(resp))
 }
 
 async fn login(State(state): State<AppState>, headers: HeaderMap, Json(req): Json<LoginReq>) -> AppResult<Json<TokenResp>> {
@@ -304,17 +257,12 @@ pub struct CreateUserReq {
     /// 員工編號（選填）；沒填時紀錄表顯示帳號
     #[serde(default)]
     pub employee_no: Option<String>,
+    /// 初始密碼（至少 8 字）；同事登入後可請管理者重設
+    pub password: String,
 }
 
-#[derive(Serialize)]
-pub struct InviteResp {
-    pub user_id: Uuid,
-    pub invite_code: String,
-    pub expires_at: DateTime<Utc>,
-}
-
-/// 建立帳號並產生邀請碼。管理 API 與命令列 `create-user` 共用。
-pub async fn create_user_with_invite(db: &Db, req: &CreateUserReq) -> AppResult<InviteResp> {
+/// 建立帳號（含密碼），直接可用帳號密碼登入。管理 API 與命令列 `create-user` 共用。
+pub async fn create_user(db: &Db, req: &CreateUserReq) -> AppResult<Uuid> {
     let username = req.username.trim().to_lowercase();
     if username.is_empty() || username.len() > 32 || !username.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.') {
         return Err(AppError::BadRequest("帳號限 1～32 個英數字、底線或句點".into()));
@@ -326,15 +274,15 @@ pub async fn create_user_with_invite(db: &Db, req: &CreateUserReq) -> AppResult<
     if !matches!(req.role.as_str(), "admin" | "buyer" | "member") {
         return Err(AppError::BadRequest("角色只能是 admin、buyer 或 member".into()));
     }
-
+    validate_password(&req.password)?;
     let employee_no = req.employee_no.as_deref().map(str::trim).filter(|s| !s.is_empty());
     if employee_no.is_some_and(|n| n.chars().count() > 20) {
         return Err(AppError::BadRequest("員工編號最多 20 字".into()));
     }
-    let mut tx = db.begin().await?;
+    let hash = auth::hash_password(&req.password)?;
     let user_id = Uuid::new_v4();
     let inserted = sqlx::query(
-        "INSERT INTO users (id, username, display_name, role, created_at, employee_no) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+        "INSERT INTO users (id, username, display_name, role, created_at, employee_no, password_hash) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
          ON CONFLICT (username) DO NOTHING",
     )
     .bind(user_id)
@@ -343,35 +291,32 @@ pub async fn create_user_with_invite(db: &Db, req: &CreateUserReq) -> AppResult<
     .bind(&req.role)
     .bind(Utc::now())
     .bind(employee_no)
-    .execute(&mut *tx)
+    .bind(hash)
+    .execute(db)
     .await?;
     if inserted.rows_affected() == 0 {
         return Err(AppError::Conflict("帳號已存在".into()));
     }
-    let invite = insert_invite(&mut tx, user_id).await?;
-    tx.commit().await?;
-    Ok(invite)
+    Ok(user_id)
 }
 
-async fn insert_invite(tx: &mut Tx<'_>, user_id: Uuid) -> AppResult<InviteResp> {
-    let now = Utc::now();
-    // 舊的未使用邀請碼一律作廢，同一時間只有一組有效。
-    sqlx::query("UPDATE invites SET expires_at = ?2 WHERE user_id = ?1 AND used_at IS NULL AND expires_at > ?2")
-        .bind(user_id)
-        .bind(now)
-        .execute(&mut **tx)
-        .await?;
-    let code = auth::new_invite_code();
-    let expires_at = now + Duration::days(auth::INVITE_TTL_DAYS);
-    sqlx::query("INSERT INTO invites (id, user_id, code_hash, expires_at, created_at) VALUES (?1, ?2, ?3, ?4, ?5)")
-        .bind(Uuid::new_v4())
-        .bind(user_id)
-        .bind(auth::sha256_hex(&auth::normalize_invite_code(&code)))
-        .bind(expires_at)
-        .bind(now)
-        .execute(&mut **tx)
-        .await?;
-    Ok(InviteResp { user_id, invite_code: code, expires_at })
+/// 設定（重設）密碼：撤銷該帳號所有裝置，要用新密碼重新登入。命令列 `set-password` 共用。
+pub async fn set_password(db: &Db, user_id: Uuid, password: &str) -> AppResult<()> {
+    validate_password(password)?;
+    let hash = auth::hash_password(password)?;
+    let mut tx = db.begin().await?;
+    let found = sqlx::query("UPDATE users SET password_hash = ?2 WHERE id = ?1 AND disabled_at IS NULL").bind(user_id).bind(hash).execute(&mut *tx).await?;
+    if found.rows_affected() == 0 {
+        return Err(AppError::NotFound);
+    }
+    revoke_all_devices(&mut tx, user_id).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+pub async fn user_id_by_name(db: &Db, username: &str) -> AppResult<Uuid> {
+    let row: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM users WHERE username = ?1").bind(username.trim().to_lowercase()).fetch_optional(db).await?;
+    row.map(|(id,)| id).ok_or(AppError::NotFound)
 }
 
 async fn revoke_all_devices(tx: &mut Tx<'_>, user_id: Uuid) -> AppResult<()> {
@@ -383,27 +328,23 @@ async fn revoke_all_devices(tx: &mut Tx<'_>, user_id: Uuid) -> AppResult<()> {
     Ok(())
 }
 
-async fn create_user(State(state): State<AppState>, user: AuthUser, Json(req): Json<CreateUserReq>) -> AppResult<Json<InviteResp>> {
+async fn create_user_route(State(state): State<AppState>, user: AuthUser, Json(req): Json<CreateUserReq>) -> AppResult<Json<serde_json::Value>> {
     user.require_admin()?;
-    Ok(Json(create_user_with_invite(&state.db, &req).await?))
+    let id = create_user(&state.db, &req).await?;
+    Ok(Json(serde_json::json!({ "user_id": id })))
 }
 
-/// 重發邀請碼（例如忘記密碼或換手機）：會撤銷該帳號所有裝置並清除密碼。
-async fn reissue_invite(State(state): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> AppResult<Json<InviteResp>> {
+#[derive(Deserialize)]
+struct ResetPasswordReq {
+    password: String,
+}
+
+/// 重設密碼（忘記密碼或換手機）：該帳號所有裝置會被登出。
+async fn reset_password(State(state): State<AppState>, user: AuthUser, Path(id): Path<Uuid>, Json(req): Json<ResetPasswordReq>) -> AppResult<Json<serde_json::Value>> {
     user.require_admin()?;
-    let mut tx = state.db.begin().await?;
-    let found = sqlx::query("UPDATE users SET password_hash = NULL WHERE id = ?1 AND disabled_at IS NULL")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-    if found.rows_affected() == 0 {
-        return Err(AppError::NotFound);
-    }
-    revoke_all_devices(&mut tx, id).await?;
-    let invite = insert_invite(&mut tx, id).await?;
-    tx.commit().await?;
+    set_password(&state.db, id, &req.password).await?;
     state.chat.kick_user(id);
-    Ok(Json(invite))
+    Ok(Json(serde_json::json!({ "ok": true })))
 }
 
 async fn disable_user(State(state): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> AppResult<Json<serde_json::Value>> {

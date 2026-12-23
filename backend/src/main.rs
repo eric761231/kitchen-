@@ -5,7 +5,8 @@ use tracing_subscriber::EnvFilter;
 
 const USAGE: &str = "用法：
   kitchen-backend                                      啟動伺服器
-  kitchen-backend create-user <帳號> <顯示名稱> <角色> [員工編號]  建立帳號並印出邀請碼（角色：admin / buyer / member）
+  kitchen-backend create-user <帳號> <顯示名稱> <角色> <密碼> [員工編號]  建立帳號（角色：admin / buyer / member）
+  kitchen-backend set-password <帳號> <新密碼>          重設密碼並登出所有裝置
   kitchen-backend backup <資料夾>                       線上備份資料庫（保留最新 30 份）與照片";
 
 #[tokio::main]
@@ -20,14 +21,24 @@ async fn main() -> anyhow::Result<()> {
 
     match args.first().map(String::as_str) {
         None | Some("serve") => serve(AppState::new(db, config).await?).await,
-        Some("create-user") if args.len() == 4 || args.len() == 5 => {
-            let req = api::CreateUserReq { username: args[1].clone(), display_name: args[2].clone(), role: args[3].clone(), employee_no: args.get(4).cloned() };
-            match api::create_user_with_invite(&db, &req).await {
-                Ok(inv) => {
-                    println!("已建立帳號 {}，邀請碼：{}（{} 前有效）", req.username, inv.invite_code, inv.expires_at.format("%Y-%m-%d %H:%M UTC"));
+        Some("create-user") if args.len() == 5 || args.len() == 6 => {
+            let req = api::CreateUserReq { username: args[1].clone(), display_name: args[2].clone(), role: args[3].clone(), password: args[4].clone(), employee_no: args.get(5).cloned() };
+            match api::create_user(&db, &req).await {
+                Ok(_) => {
+                    println!("已建立帳號 {}，可直接用帳號密碼登入", req.username.trim().to_lowercase());
                     Ok(())
                 }
                 Err(e) => anyhow::bail!("建立失敗：{e}"),
+            }
+        }
+        Some("set-password") if args.len() == 3 => {
+            let id = api::user_id_by_name(&db, &args[1]).await.map_err(|e| anyhow::anyhow!("找不到帳號：{e}"))?;
+            match api::set_password(&db, id, &args[2]).await {
+                Ok(()) => {
+                    println!("已重設 {} 的密碼，所有裝置需重新登入", args[1]);
+                    Ok(())
+                }
+                Err(e) => anyhow::bail!("重設失敗：{e}"),
             }
         }
         Some("backup") if args.len() == 2 => {

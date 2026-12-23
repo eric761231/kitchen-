@@ -14,26 +14,26 @@ async fn health() {
 }
 
 #[tokio::test]
-async fn redeem_accepts_messy_code_and_is_single_use() {
+async fn login_checks_account_and_password_directly() {
     let t = setup().await;
-    let code = t.create_user("amy", "member").await;
-    let messy = format!(" {} ", code.to_lowercase().replace('-', ""));
-    let (s, v) = t.redeem(&messy, "password123").await;
+    t.create_user("amy", "member").await;
+    // 帳號不分大小寫、前後空白忽略；密碼要完全正確
+    let (s, v) = t.login(" AMY ", "password123").await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    assert_eq!(v["user"]["username"], "amy");
-    assert_eq!(v["user"]["role"], "member");
-
-    let (s, v) = t.redeem(&code, "password123").await;
-    assert_eq!(s, StatusCode::BAD_REQUEST);
-    assert_eq!(v["message"], "邀請碼無效或已過期");
+    assert_eq!((v["user"]["username"].as_str(), v["user"]["role"].as_str()), (Some("amy"), Some("member")));
+    let (s, v) = t.login("amy", "wrong-password").await;
+    assert_eq!((s, v["message"].as_str()), (StatusCode::BAD_REQUEST, Some("帳號或密碼錯誤")));
+    // 帳號不存在與密碼錯誤的訊息相同，不洩漏哪個帳號存在
+    assert_eq!(t.login("nobody", "password123").await.1["message"], "帳號或密碼錯誤");
 }
 
 #[tokio::test]
-async fn short_password_does_not_consume_invite() {
+async fn short_initial_password_is_rejected() {
     let t = setup().await;
-    let code = t.create_user("bob", "member").await;
-    assert_eq!(t.redeem(&code, "short").await.0, StatusCode::BAD_REQUEST);
-    assert_eq!(t.redeem(&code, "password123").await.0, StatusCode::OK);
+    let admin = t.onboard("boss", "admin").await.0;
+    let (s, _) = t.call("POST", "/api/admin/users", Some(&admin), Some(json!({ "username": "bob", "display_name": "x", "role": "member", "password": "short" }))).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    assert_eq!(t.login("bob", "short").await.0, StatusCode::BAD_REQUEST, "沒建立成功");
 }
 
 #[tokio::test]
@@ -56,7 +56,7 @@ async fn login_with_password_after_activation() {
     let (s, v) = t.login("amy", "wrong-password").await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
     assert_eq!(v["message"], "帳號或密碼錯誤");
-    // 尚未啟用的帳號不能用密碼登入
+    // 空密碼不能登入
     t.create_user("newbie", "member").await;
     assert_eq!(t.login("newbie", "").await.0, StatusCode::BAD_REQUEST);
 }
@@ -65,7 +65,8 @@ async fn login_with_password_after_activation() {
 async fn login_is_rate_limited() {
     let t = setup().await;
     t.onboard("amy", "member").await;
-    for _ in 0..10 {
+    // onboard 的登入已用掉 1 次，共 10 次額度
+    for _ in 0..9 {
         assert_eq!(t.login("amy", "wrong-password").await.0, StatusCode::BAD_REQUEST);
     }
     assert_eq!(t.login("amy", "password123").await.0, StatusCode::TOO_MANY_REQUESTS);
@@ -125,7 +126,7 @@ async fn member_cannot_use_admin_api() {
     let (amy, _) = t.onboard("amy", "member").await;
     assert_eq!(t.call("GET", "/api/admin/users", Some(&amy), None).await.0, StatusCode::FORBIDDEN);
     assert_eq!(t.call("GET", "/api/admin/devices", Some(&amy), None).await.0, StatusCode::FORBIDDEN);
-    let (s, _) = t.call("POST", "/api/admin/users", Some(&amy), Some(json!({ "username": "x", "display_name": "x", "role": "admin" }))).await;
+    let (s, _) = t.call("POST", "/api/admin/users", Some(&amy), Some(json!({ "username": "x", "display_name": "x", "role": "admin", "password": "password123" }))).await;
     assert_eq!(s, StatusCode::FORBIDDEN);
 }
 
@@ -133,15 +134,15 @@ async fn member_cannot_use_admin_api() {
 async fn admin_creates_user_via_api() {
     let t = setup().await;
     let (admin, _) = t.onboard("boss", "admin").await;
-    let (s, v) = t.call("POST", "/api/admin/users", Some(&admin), Some(json!({ "username": "Cara", "display_name": "小卡", "role": "buyer" }))).await;
+    let (s, v) = t.call("POST", "/api/admin/users", Some(&admin), Some(json!({ "username": "Cara", "display_name": "小卡", "role": "buyer", "password": "password123" }))).await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    let code = v["invite_code"].as_str().unwrap().to_string();
-    let (s, _) = t.call("POST", "/api/admin/users", Some(&admin), Some(json!({ "username": "cara", "display_name": "重複", "role": "member" }))).await;
+    let (s, _) = t.call("POST", "/api/admin/users", Some(&admin), Some(json!({ "username": "cara", "display_name": "重複", "role": "member", "password": "password123" }))).await;
     assert_eq!(s, StatusCode::CONFLICT);
-    let (s, _) = t.call("POST", "/api/admin/users", Some(&admin), Some(json!({ "username": "dan", "display_name": "x", "role": "boss" }))).await;
+    let (s, _) = t.call("POST", "/api/admin/users", Some(&admin), Some(json!({ "username": "dan", "display_name": "x", "role": "boss", "password": "password123" }))).await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
 
-    let (s, v) = t.redeem(&code, "password123").await;
+    // 建好就能直接登入
+    let (s, v) = t.login("cara", "password123").await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(v["user"]["role"], "buyer");
 
@@ -151,26 +152,23 @@ async fn admin_creates_user_via_api() {
 }
 
 #[tokio::test]
-async fn reissue_invite_revokes_devices_and_old_code() {
+async fn reset_password_revokes_devices() {
     let t = setup().await;
     let (admin, _) = t.onboard("boss", "admin").await;
-    let old_code = t.create_user("amy", "member").await;
-    let (_, v) = t.redeem(&old_code, "password123").await;
-    let amy = v["access_token"].as_str().unwrap().to_string();
-    let amy_id = v["user"]["id"].as_str().unwrap().to_string();
+    let (amy, _) = t.onboard("amy", "member").await;
+    let (_, me) = t.call("GET", "/api/me", Some(&amy), None).await;
+    let amy_id = me["user"]["id"].as_str().unwrap().to_string();
 
-    let (s, v) = t.call("POST", &format!("/api/admin/users/{amy_id}/invite"), Some(&admin), None).await;
+    // 一般同事不能重設別人的密碼
+    let (s, _) = t.call("POST", &format!("/api/admin/users/{amy_id}/password"), Some(&amy), Some(json!({ "password": "newpassword1" }))).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, _) = t.call("POST", &format!("/api/admin/users/{amy_id}/password"), Some(&admin), Some(json!({ "password": "short" }))).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let (s, _) = t.call("POST", &format!("/api/admin/users/{amy_id}/password"), Some(&admin), Some(json!({ "password": "newpassword1" }))).await;
     assert_eq!(s, StatusCode::OK);
-    let new_code = v["invite_code"].as_str().unwrap().to_string();
 
-    assert_eq!(t.call("GET", "/api/me", Some(&amy), None).await.0, StatusCode::UNAUTHORIZED);
-    assert_eq!(t.login("amy", "password123").await.0, StatusCode::BAD_REQUEST, "密碼已清除");
-
-    // 再重發一次：前一組新碼也作廢
-    let (_, v) = t.call("POST", &format!("/api/admin/users/{amy_id}/invite"), Some(&admin), None).await;
-    let newest = v["invite_code"].as_str().unwrap().to_string();
-    assert_eq!(t.redeem(&new_code, "newpassword1").await.0, StatusCode::BAD_REQUEST);
-    assert_eq!(t.redeem(&newest, "newpassword1").await.0, StatusCode::OK);
+    assert_eq!(t.call("GET", "/api/me", Some(&amy), None).await.0, StatusCode::UNAUTHORIZED, "舊裝置被登出");
+    assert_eq!(t.login("amy", "password123").await.0, StatusCode::BAD_REQUEST);
     assert_eq!(t.login("amy", "newpassword1").await.0, StatusCode::OK);
 }
 
@@ -178,10 +176,9 @@ async fn reissue_invite_revokes_devices_and_old_code() {
 async fn disabled_user_is_locked_out() {
     let t = setup().await;
     let (admin, _) = t.onboard("boss", "admin").await;
-    let code = t.create_user("amy", "member").await;
-    let (_, v) = t.redeem(&code, "password123").await;
-    let (amy, amy_refresh) = (v["access_token"].as_str().unwrap().to_string(), v["refresh_token"].as_str().unwrap().to_string());
-    let amy_id = v["user"]["id"].as_str().unwrap().to_string();
+    let (amy, amy_refresh) = t.onboard("amy", "member").await;
+    let (_, me) = t.call("GET", "/api/me", Some(&amy), None).await;
+    let amy_id = me["user"]["id"].as_str().unwrap().to_string();
 
     let (s, _) = t.call("POST", &format!("/api/admin/users/{amy_id}/disable"), Some(&admin), None).await;
     assert_eq!(s, StatusCode::OK);
@@ -206,18 +203,6 @@ async fn logout_revokes_only_this_device() {
     assert_eq!(t.call("POST", "/api/auth/logout", Some(&phone), None).await.0, StatusCode::OK);
     assert_eq!(t.call("GET", "/api/me", Some(&phone), None).await.0, StatusCode::UNAUTHORIZED);
     assert_eq!(t.call("GET", "/api/me", Some(&laptop), None).await.0, StatusCode::OK);
-}
-
-#[tokio::test]
-async fn expired_invite_rejected() {
-    let t = setup().await;
-    let code = t.create_user("amy", "member").await;
-    sqlx::query("UPDATE invites SET expires_at = ?1")
-        .bind(chrono::Utc::now() - chrono::Duration::seconds(1))
-        .execute(&t.db)
-        .await
-        .unwrap();
-    assert_eq!(t.redeem(&code, "password123").await.0, StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]

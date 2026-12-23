@@ -74,9 +74,6 @@ class Session extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> redeem({required String code, required String password, required String deviceName}) =>
-      _auth('/api/auth/redeem', {'code': code, 'password': password, 'device_name': deviceName, 'platform': currentPlatform()});
-
   Future<void> login({required String username, required String password, required String deviceName}) =>
       _auth('/api/auth/login', {'username': username, 'password': password, 'device_name': deviceName, 'platform': currentPlatform()});
 

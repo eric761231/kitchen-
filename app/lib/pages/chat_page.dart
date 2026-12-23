@@ -231,6 +231,22 @@ class _Bubble extends StatelessWidget {
   final VoidCallback onRetry;
   final VoidCallback onDiscard;
 
+  Widget _meta(TextStyle? style) {
+    if (message.seq == null) return Text('傳送中…', style: style);
+    return Column(
+      crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (mine && readCount > 0)
+          Tooltip(
+            message: '$readCount 人已讀',
+            child: Text('已讀 $readCount', style: style?.copyWith(fontWeight: FontWeight.w600)),
+          ),
+        Text(_clock(message.createdAt), style: style),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -243,7 +259,6 @@ class _Bubble extends StatelessWidget {
         : assistant
         ? (cs.tertiaryContainer, cs.onTertiaryContainer)
         : (cs.surfaceContainerHigh, cs.onSurface);
-    final meta = message.seq == null ? '傳送中…' : [if (mine && readCount > 0) '已讀 $readCount', _clock(message.createdAt)].join('・');
     return Padding(
       padding: EdgeInsets.only(top: showName ? Space.md : Space.xs),
       child: Column(
@@ -261,23 +276,41 @@ class _Bubble extends StatelessWidget {
               ),
             ),
           FractionallySizedBox(
-            widthFactor: 0.8,
+            widthFactor: 0.92,
             alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
-            child: Align(
-              alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
-              child: message.task != null
-                  ? TaskCard(store: store, task: message.task!)
-                  : message.fridgeItem != null
-                  ? FridgeCard(store: store, item: message.fridgeItem!)
-                  : message.image != null || message.upload != null
-                  ? PhotoBubble(store: store, message: message)
-                  : DecoratedBox(
-                      decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(Radii.md)),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: Space.sm),
-                        child: Text(message.body, style: theme.textTheme.bodyLarge?.copyWith(color: foreground)),
-                      ),
+            child: Row(
+              mainAxisAlignment: mine ? MainAxisAlignment.end : MainAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                // LINE 的做法：自己的訊息，「已讀 N」與時間在氣泡左下角
+                if (mine && !failed) _meta(label),
+                const SizedBox(width: Space.xs),
+                Flexible(
+                  child: Align(
+                    widthFactor: 1,
+                    alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+                    child: Align(
+                      widthFactor: 1,
+                      alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+                      child: message.task != null
+                          ? TaskCard(store: store, task: message.task!)
+                          : message.fridgeItem != null
+                          ? FridgeCard(store: store, item: message.fridgeItem!)
+                          : message.image != null || message.upload != null
+                          ? PhotoBubble(store: store, message: message)
+                          : DecoratedBox(
+                              decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(Radii.md)),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: Space.sm),
+                                child: Text(message.body, style: theme.textTheme.bodyLarge?.copyWith(color: foreground)),
+                              ),
+                            ),
                     ),
+                  ),
+                ),
+                const SizedBox(width: Space.xs),
+                if (!mine && !failed) _meta(label),
+              ],
             ),
           ),
           if (failed)
@@ -291,11 +324,6 @@ class _Bubble extends StatelessWidget {
                 TextButton(onPressed: onRetry, child: const Text('重試')),
                 TextButton(onPressed: onDiscard, child: const Text('捨棄')),
               ],
-            )
-          else
-            Padding(
-              padding: const EdgeInsets.only(top: Space.xs),
-              child: Text(meta, style: label),
             ),
         ],
       ),

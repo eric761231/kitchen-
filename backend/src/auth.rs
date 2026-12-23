@@ -22,7 +22,6 @@ use crate::{AppState, error::AppError};
 
 pub const ACCESS_TTL_SECS: i64 = 15 * 60;
 pub const REFRESH_TTL_DAYS: i64 = 90;
-pub const INVITE_TTL_DAYS: i64 = 7;
 
 // ---------- 密碼 ----------
 
@@ -50,21 +49,6 @@ pub fn random_hex(bytes: usize) -> String {
 
 pub fn sha256_hex(input: &str) -> String {
     hex::encode(Sha256::digest(input.as_bytes()))
-}
-
-/// 邀請碼：8 碼，去掉容易看錯的字元（0/O、1/I/L），顯示為 XXXX-XXXX。
-pub fn new_invite_code() -> String {
-    const ALPHABET: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-    let mut rng = rand::rng();
-    let mut buf = [0u8; 8];
-    rng.fill_bytes(&mut buf);
-    let chars: String = buf.iter().map(|b| ALPHABET[*b as usize % ALPHABET.len()] as char).collect();
-    format!("{}-{}", &chars[..4], &chars[4..])
-}
-
-/// 使用者輸入的邀請碼正規化：去空白與連字號、轉大寫。
-pub fn normalize_invite_code(code: &str) -> String {
-    code.chars().filter(|c| c.is_ascii_alphanumeric()).map(|c| c.to_ascii_uppercase()).collect()
 }
 
 /// Refresh Token 格式：`<device_id>.<隨機 64 位 hex>`，資料庫只存整串的雜湊。
@@ -200,14 +184,6 @@ mod tests {
         assert!(verify_password("correct horse", &h));
         assert!(!verify_password("wrong", &h));
         assert!(!verify_password("x", "not-a-hash"));
-    }
-
-    #[test]
-    fn invite_code_format() {
-        let c = new_invite_code();
-        assert_eq!(c.len(), 9);
-        assert_eq!(&c[4..5], "-");
-        assert_eq!(normalize_invite_code(&c.to_lowercase()), c.replace('-', ""));
     }
 
     #[test]

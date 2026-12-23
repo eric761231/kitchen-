@@ -20,7 +20,7 @@
 cd backend
 set JWT_SECRET=至少32字元的隨機字串
 cargo run                                   # 啟動伺服器（預設 127.0.0.1:8081，自動套用資料庫遷移）
-cargo run -- create-user boss 老闆 admin A001  # 建立帳號，印出邀請碼（員工編號可省略）
+cargo run -- create-user boss 老闆 admin 密碼12345 A001  # 建立帳號（員工編號可省略）；忘記密碼：set-password <帳號> <新密碼>
 cargo test                                  # 單元測試＋整合測試（暫存 SQLite，不影響正式資料）
 ```
 
@@ -41,7 +41,7 @@ ngrok 已轉到 `localhost:8081` 時，後端可以同時提供 App 網頁，不
 ```sh
 cd backend && cargo build --release
 cd ../app  && flutter build web            # 不帶 API_BASE，與後端同源
-powershell -ExecutionPolicy Bypass -File deploy\windows\run-local.ps1 -CreateUser amy,小美,admin   # 建帳號，印出邀請碼
+powershell -ExecutionPolicy Bypass -File deploy\windows\run-local.ps1 -CreateUser amy,小美,admin,密碼12345   # 建帳號（含初始密碼）
 powershell -ExecutionPolicy Bypass -File deploy\windows\run-local.ps1                              # 啟動，並顯示手機要開的網址
 ```
 
@@ -76,7 +76,7 @@ ngrok 免費方案第一次開網址會出現英文警告頁，按「Visit Site�
 2. 上傳到 Cloudflare Pages：`npx wrangler login`，再 `npx wrangler pages deploy build/web --project-name kitchen`。第一次上傳後會得到 `https://kitchen-xxx.pages.dev`。
 3. 用系統管理員身分開 PowerShell，執行 `deploy\windows\install-tasks.ps1`：第一次會在 `D:\KitchenData\settings.ps1` 建立設定檔，填好 `CorsOrigin`（Pages 網址）與 `NgrokDomain` 後，再執行 `install-tasks.ps1 -NgrokAuthtoken <authtoken>`。
    - 會建立排程工作：`KitchenBackend`、`KitchenNgrok`（開機自動啟動、當掉 1 分鐘後重啟），以及 `KitchenBackup`（每天 03:00 備份，保留 30 份）。
-4. 建立第一個管理者：`deploy\windows\create-user.ps1 <帳號> <名稱> admin`，用印出的邀請碼在 App 選「首次啟用」。
+4. 建立第一個管理者：`deploy\windows\create-user.ps1 <帳號> <名稱> admin <密碼>`，同事直接用帳號密碼登入（不再有邀請碼）。
 
 ### 注意
 

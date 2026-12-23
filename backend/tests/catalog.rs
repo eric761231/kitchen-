@@ -83,10 +83,8 @@ async fn supplies_come_from_the_menu_and_new_ones_need_an_explicit_flag() {
 async fn employee_number_is_shown_instead_of_username() {
     let t = setup().await;
     let admin = t.onboard("boss", "admin").await.0;
-    let (s, inv) = t.call("POST", "/api/admin/users", Some(&admin), Some(json!({"username": "cat", "display_name": "Cat", "role": "member", "employee_no": "A012"}))).await;
-    assert_eq!(s, StatusCode::OK, "{inv}");
-    let (s, _) = t.redeem(inv["invite_code"].as_str().unwrap(), "correct-horse-1").await;
-    assert_eq!(s, StatusCode::OK);
+    let (s, v) = t.call("POST", "/api/admin/users", Some(&admin), Some(json!({"username": "cat", "display_name": "Cat", "role": "member", "employee_no": "A012", "password": "correct-horse-1"}))).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
     let (_, login) = t.login("cat", "correct-horse-1").await;
     let cat = login["access_token"].as_str().unwrap().to_string();
     let (_, snack) = t.call("POST", "/api/snacks", Some(&cat), Some(json!({"day": day(2), "item": "蛋糕"}))).await;

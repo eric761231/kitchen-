@@ -2,7 +2,7 @@
 # 搭配已經開著、轉到 localhost:8081 的 ngrok，就能用手機測試。按 Ctrl+C 停止。
 #
 #   powershell -ExecutionPolicy Bypass -File deploy\windows\run-local.ps1
-#   powershell -ExecutionPolicy Bypass -File deploy\windows\run-local.ps1 -CreateUser amy,小美,admin
+#   powershell -ExecutionPolicy Bypass -File deploy\windows\run-local.ps1 -CreateUser amy,小美,admin,密碼12345
 #
 # 資料放在 backend\data（不進版本控制）。角色：admin / buyer / member。
 param([string[]]$CreateUser, [int]$Port = 8081)
@@ -38,8 +38,8 @@ if ($url) { $env:VAPID_SUBJECT = $url } # 推播服務用來識別發送者
 
 if ($CreateUser) {
     $CreateUser = @($CreateUser | ForEach-Object { $_ -split ',' })
-    if ($CreateUser.Count -ne 3) { throw '格式：-CreateUser 帳號,顯示名稱,角色' }
-    & $exe create-user $CreateUser[0] $CreateUser[1] $CreateUser[2]
+    if ($CreateUser.Count -ne 4) { throw '格式：-CreateUser 帳號,顯示名稱,角色,密碼' }
+    & $exe create-user $CreateUser[0] $CreateUser[1] $CreateUser[2] $CreateUser[3]
     exit $LASTEXITCODE
 }
 if ($url) { Write-Host "手機請開：$url" } else { Write-Warning "沒有偵測到轉到 $Port 的 ngrok，目前只能在本機開 http://127.0.0.1:$Port；請把 ngrok 轉送目標改成 localhost:$Port" }
