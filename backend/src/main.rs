@@ -6,7 +6,7 @@ use tracing_subscriber::EnvFilter;
 const USAGE: &str = "用法：
   kitchen-backend                                      啟動伺服器
   kitchen-backend create-user <帳號> <顯示名稱> <角色>  建立帳號並印出邀請碼（角色：admin / buyer / member）
-  kitchen-backend backup <資料夾>                       線上備份資料庫，保留最新 30 份";
+  kitchen-backend backup <資料夾>                       線上備份資料庫（保留最新 30 份）與照片";
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -19,7 +19,7 @@ async fn main() -> anyhow::Result<()> {
     let db = open_db(&config.database_path).await?;
 
     match args.first().map(String::as_str) {
-        None | Some("serve") => serve(AppState::new(db, config)).await,
+        None | Some("serve") => serve(AppState::new(db, config).await?).await,
         Some("create-user") if args.len() == 4 => {
             let req = api::CreateUserReq { username: args[1].clone(), display_name: args[2].clone(), role: args[3].clone() };
             match api::create_user_with_invite(&db, &req).await {
@@ -31,7 +31,7 @@ async fn main() -> anyhow::Result<()> {
             }
         }
         Some("backup") if args.len() == 2 => {
-            let file = kitchen_backend::backup(&db, std::path::Path::new(&args[1]), 30).await?;
+            let file = kitchen_backend::backup(&db, &config.media_dir, std::path::Path::new(&args[1]), 30).await?;
             println!("已備份到 {}", file.display());
             Ok(())
         }
@@ -53,7 +53,7 @@ async fn serve(state: AppState) -> anyhow::Result<()> {
             .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
             .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE, HeaderName::from_static("ngrok-skip-browser-warning")]);
         app = app.layer(layer);
-        tracing::warn!("CORS enabled for {origin} (development only)");
+        tracing::warn!("CORS enabled for {origin}");
     }
     let listener = tokio::net::TcpListener::bind(&bind).await.with_context(|| format!("無法綁定 {bind}"))?;
     tracing::info!("listening on {bind}");

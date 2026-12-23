@@ -1,7 +1,10 @@
 pub mod api;
 pub mod auth;
+pub mod chat;
 pub mod config;
 pub mod error;
+pub mod media;
+pub mod push;
 
 use std::{path::Path, str::FromStr, sync::Arc, time::Duration};
 
@@ -16,16 +19,21 @@ pub struct AppState {
     pub db: Db,
     pub config: Arc<config::Config>,
     pub limiter: Arc<auth::RateLimiter>,
+    pub chat: Arc<chat::ChatHub>,
+    pub push: Arc<push::PushService>,
 }
 
 impl AppState {
-    pub fn new(db: Db, config: config::Config) -> Self {
-        Self {
+    pub async fn new(db: Db, config: config::Config) -> anyhow::Result<Self> {
+        let push = push::PushService::load(&db, &config).await?;
+        Ok(Self {
             db,
             config: Arc::new(config),
             // 每個 IP／帳號 15 分鐘內最多 10 次登入或兌換嘗試
             limiter: Arc::new(auth::RateLimiter::new(10, Duration::from_secs(15 * 60))),
-        }
+            chat: Default::default(),
+            push: Arc::new(push),
+        })
     }
 }
 
@@ -49,11 +57,13 @@ pub async fn open_db(path: &str) -> anyhow::Result<Db> {
     Ok(db)
 }
 
-/// 線上備份：用 `VACUUM INTO` 產生一致的備份檔（服務執行中也安全），只保留最新 `keep` 份。
-pub async fn backup(db: &Db, dir: &Path, keep: usize) -> anyhow::Result<std::path::PathBuf> {
+/// 線上備份：資料庫用 `VACUUM INTO` 產生一致的備份檔（服務執行中也安全），只保留最新 `keep` 份；照片補進 `media` 子資料夾。
+pub async fn backup(db: &Db, media: &Path, dir: &Path, keep: usize) -> anyhow::Result<std::path::PathBuf> {
     std::fs::create_dir_all(dir).with_context(|| format!("無法建立備份資料夾 {}", dir.display()))?;
     let file = dir.join(format!("kitchen-{}.db", chrono::Local::now().format("%Y%m%d-%H%M%S")));
     sqlx::query("VACUUM INTO ?1").bind(file.to_string_lossy().to_string()).execute(db).await.context("備份失敗")?;
+    // 資料庫先、照片後：備份中的訊息一定找得到照片
+    media::backup(media, &dir.join("media"))?;
 
     let mut old: Vec<_> = std::fs::read_dir(dir)?
         .filter_map(|e| e.ok().map(|e| e.path()))
@@ -68,5 +78,21 @@ pub async fn backup(db: &Db, dir: &Path, keep: usize) -> anyhow::Result<std::pat
 }
 
 pub fn app(state: AppState) -> Router {
-    api::router().with_state(state)
+    let web_dir = state.config.web_dir.clone();
+    let router = api::router().merge(chat::router()).with_state(state);
+    match web_dir {
+        // 同源提供 PWA：不必另外部署前端，用一個網址就能測試
+        Some(dir) => router
+            .nest_service("/api", axum::routing::any(|| async { error::AppError::NotFound }))
+            .fallback_service(web_files(&dir)),
+        None => router,
+    }
+}
+
+fn web_files(dir: &str) -> Router {
+    use axum::http::{HeaderValue, header::CACHE_CONTROL};
+    // 檔名不含雜湊，必須每次向伺服器確認，否則更新後手機仍執行舊版
+    Router::new()
+        .fallback_service(tower_http::services::ServeDir::new(dir))
+        .layer(tower_http::set_header::SetResponseHeaderLayer::overriding(CACHE_CONTROL, HeaderValue::from_static("no-cache")))
 }

@@ -7,21 +7,30 @@ edition = "2024"
 anyhow = "1.0.105"
 argon2 = "0.6.0"
 axum = { version = "0.8.9", features = ["ws", "macros"] }
+base64 = "0.23.1"
 chrono = { version = "0.4.46", features = ["serde"] }
+futures-util = "0.3.34"
 hex = "0.4.3"
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 jsonwebtoken = { version = "12.0.0", features = ["rust_crypto"] }
+p256 = { version = "0.14", features = ["ecdsa", "pkcs8"] }
 rand = "0.10.5"
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "http2"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sha2 = "0.11.3"
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite", "uuid", "chrono", "migrate", "derive", "macros"] }
 thiserror = "2.0.23"
 tokio = { version = "1.55.0", features = ["full"] }
-tower-http = { version = "0.7.1", features = ["trace", "cors"] }
+tower-http = { version = "0.7.1", features = ["trace", "cors", "fs", "set-header"] }
 tracing = "0.1.45"
 tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
+url = "2.5.9"
 uuid = { version = "1.30.0", features = ["v4", "serde"] }
+web-push-native = { version = "0.6", default-features = false }
 
 [dev-dependencies]
 http-body-util = "0.1.5"
+tokio-tungstenite = "0.30.0"
 tower = { version = "0.5.3", features = ["util"] }

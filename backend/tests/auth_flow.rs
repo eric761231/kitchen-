@@ -1,78 +1,11 @@
 //! 整合測試：用暫存的 SQLite 檔案跑完整的帳號、登入、續期與撤銷流程。
 
-use axum::{
-    Router,
-    body::Body,
-    http::{Request, StatusCode},
-};
-use http_body_util::BodyExt;
-use kitchen_backend::{AppState, api, app, config::Config, open_db};
-use serde_json::{Value, json};
-use tower::ServiceExt;
+mod common;
 
-struct TestApp {
-    router: Router,
-    db: kitchen_backend::Db,
-    _dir: TempDir,
-}
-
-/// 測試結束自動刪除的暫存資料夾
-struct TempDir(std::path::PathBuf);
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-async fn setup() -> TestApp {
-    let dir = std::env::temp_dir().join(format!("kitchen-test-{}", uuid::Uuid::new_v4()));
-    let path = dir.join("test.db");
-    let db = open_db(path.to_str().unwrap()).await.unwrap();
-    let config = Config {
-        database_path: path.to_string_lossy().into(),
-        jwt_secret: b"test-secret-test-secret-test-secret!".to_vec(),
-        bind_addr: "127.0.0.1:0".into(),
-        cors_origin: None,
-    };
-    TestApp { router: app(AppState::new(db.clone(), config)), db, _dir: TempDir(dir) }
-}
-
-impl TestApp {
-    async fn call(&self, method: &str, path: &str, token: Option<&str>, body: Option<Value>) -> (StatusCode, Value) {
-        let mut req = Request::builder().method(method).uri(path).header("content-type", "application/json");
-        if let Some(t) = token {
-            req = req.header("authorization", format!("Bearer {t}"));
-        }
-        let body = body.map(|b| Body::from(b.to_string())).unwrap_or_else(Body::empty);
-        let res = self.router.clone().oneshot(req.body(body).unwrap()).await.unwrap();
-        let status = res.status();
-        let bytes = res.into_body().collect().await.unwrap().to_bytes();
-        let json = serde_json::from_slice(&bytes).unwrap_or(Value::String(String::from_utf8_lossy(&bytes).into()));
-        (status, json)
-    }
-
-    async fn create_user(&self, username: &str, role: &str) -> String {
-        let req = api::CreateUserReq { username: username.into(), display_name: format!("{username} 名稱"), role: role.into() };
-        api::create_user_with_invite(&self.db, &req).await.unwrap().invite_code
-    }
-
-    async fn redeem(&self, code: &str, password: &str) -> (StatusCode, Value) {
-        self.call("POST", "/api/auth/redeem", None, Some(json!({ "code": code, "password": password, "device_name": "測試手機", "platform": "ios" })))
-            .await
-    }
-
-    /// 建立帳號並完成首次啟用，回傳 (access, refresh)
-    async fn onboard(&self, username: &str, role: &str) -> (String, String) {
-        let code = self.create_user(username, role).await;
-        let (s, v) = self.redeem(&code, "password123").await;
-        assert_eq!(s, StatusCode::OK, "{v}");
-        (v["access_token"].as_str().unwrap().into(), v["refresh_token"].as_str().unwrap().into())
-    }
-
-    async fn login(&self, username: &str, password: &str) -> (StatusCode, Value) {
-        self.call("POST", "/api/auth/login", None, Some(json!({ "username": username, "password": password, "device_name": "另一台" }))).await
-    }
-}
+use axum::http::StatusCode;
+use common::setup;
+use kitchen_backend::open_db;
+use serde_json::json;
 
 #[tokio::test]
 async fn health() {
@@ -276,25 +209,6 @@ async fn logout_revokes_only_this_device() {
 }
 
 #[tokio::test]
-async fn push_token_saved_and_cleared_on_revoke() {
-    let t = setup().await;
-    let (admin, _) = t.onboard("boss", "admin").await;
-    let (amy, _) = t.onboard("amy", "member").await;
-    let (s, _) = t.call("PUT", "/api/me/push-token", Some(&amy), Some(json!({ "token": "endpoint-abc" }))).await;
-    assert_eq!(s, StatusCode::OK);
-
-    let (_, devices) = t.call("GET", "/api/admin/devices", Some(&admin), None).await;
-    let d = devices.as_array().unwrap().iter().find(|d| d["display_name"] == "amy 名稱").unwrap().clone();
-    assert_eq!(d["has_push_token"], true);
-    assert_eq!(d["platform"], "ios");
-
-    t.call("POST", &format!("/api/admin/devices/{}/revoke", d["id"].as_str().unwrap()), Some(&admin), None).await;
-    let (_, devices) = t.call("GET", "/api/admin/devices", Some(&admin), None).await;
-    let d = devices.as_array().unwrap().iter().find(|d| d["display_name"] == "amy 名稱").unwrap().clone();
-    assert_eq!(d["has_push_token"], false, "撤銷後不應再推播到這台");
-}
-
-#[tokio::test]
 async fn expired_invite_rejected() {
     let t = setup().await;
     let code = t.create_user("amy", "member").await;
@@ -311,13 +225,16 @@ async fn backup_creates_readable_copy_and_prunes() {
     let t = setup().await;
     t.create_user("amy", "member").await;
     let dir = t._dir.0.join("backups");
+    std::fs::create_dir_all(&t.state.config.media_dir).unwrap();
+    std::fs::write(t.state.config.media_dir.join("a.jpg"), b"photo").unwrap();
     for i in 0..3 {
         // 檔名精確到秒，先放幾個舊檔模擬過去的備份
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join(format!("kitchen-2000010{i}-000000.db")), b"old").unwrap();
     }
-    let file = kitchen_backend::backup(&t.db, &dir, 2).await.unwrap();
-    let names: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+    let file = kitchen_backend::backup(&t.db, &t.state.config.media_dir, &dir, 2).await.unwrap();
+    let names: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).filter(|n| n.ends_with(".db")).collect();
+    assert_eq!(std::fs::read(dir.join("media/a.jpg")).unwrap(), b"photo", "照片也要備份");
     assert_eq!(names.len(), 2, "{names:?}");
     assert!(names.contains(&file.file_name().unwrap().to_string_lossy().to_string()));
 

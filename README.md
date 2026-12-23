@@ -34,6 +34,25 @@ flutter build web                           # 輸出到 app/build/web，由 Cadd
 
 本機開發時 App 和後端不同源，後端要設 `CORS_ORIGIN`（例如 `http://localhost:5000`），並用 `flutter run -d chrome --web-port 5000 ...` 固定埠號。正式環境由 Caddy 同源提供，不要設定 CORS_ORIGIN。
 
+### 用手機測試（搭配已開著的 ngrok）
+
+ngrok 已轉到 `localhost:8080` 時，後端可以同時提供 App 網頁，不必先部署 Cloudflare Pages：
+
+```sh
+cd backend && cargo build --release
+cd ../app  && flutter build web            # 不帶 API_BASE，與後端同源
+powershell -ExecutionPolicy Bypass -File deploy\windows\run-local.ps1 -CreateUser amy,小美,admin   # 建帳號，印出邀請碼
+powershell -ExecutionPolicy Bypass -File deploy\windows\run-local.ps1                              # 啟動，並顯示手機要開的網址
+```
+
+ngrok 免費方案第一次開網址會出現英文警告頁，按「Visit Site」即可。
+
+### 開發注意
+
+- 需要 Flutter 3.44 以上。
+- 專案路徑含中文時，`flutter analyze` 會當掉（Dart 分析伺服器的問題）。先建立英文路徑的目錄連結，再從那裡執行：`New-Item -ItemType Junction -Path C:\dev\kitchen -Target <專案路徑>`。
+- `backend/migrations/` 已套用過的檔案不要再修改，要改結構就新增一個檔案。
+
 ## 部署（這台 Windows 電腦）
 
 架構：前端放 **Cloudflare Pages**（免費 `xxx.pages.dev` 網址）；後端在這台電腦，經 **ngrok 免費固定網域**對外。兩者不同網址，後端以 `CORS_ORIGIN` 允許前端網址；App 每個請求帶 `ngrok-skip-browser-warning` 標頭，避開 ngrok 免費方案的瀏覽器警告頁。
@@ -54,7 +73,7 @@ flutter build web                           # 輸出到 app/build/web，由 Cadd
 ### 注意
 
 - 電腦要關閉睡眠（設定 → 系統 → 電源），否則 App 會連不上。
-- 資料、備份、記錄檔都在 `D:\KitchenData`（只有系統管理員能讀）。備份用 `kitchen-backend backup <資料夾>`，不可以直接複製正在使用中的 `.db` 檔。
+- 資料、備份、記錄檔都在 `D:\KitchenData`（只有系統管理員能讀）。照片在 `media` 資料夾，備份時會一併複製。備份用 `kitchen-backend backup <資料夾>`，不可以直接複製正在使用中的 `.db` 檔。
 - ngrok 免費方案有流量上限（以 ngrok 官網為準），文字訊息影響不大；照片影片上線後要留意用量。
 - `deploy/docker-compose.yml` 與 `Caddyfile` 是之後搬到有 Docker 的主機時用的備用設定。
 

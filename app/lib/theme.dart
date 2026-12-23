@@ -22,6 +22,12 @@ abstract final class Radii {
 /// 內容最大寬度（桌機寬螢幕時置中）
 const double kMaxContentWidth = 600;
 
+/// 空白／錯誤狀態的主圖示大小
+const double kStateIconSize = 40;
+
+/// 對話中照片的最大寬度
+const double kPhotoBubbleWidth = 260;
+
 /// 單一狀態的配色：前景（文字、圖示）＋底色（標籤背景）
 class StatusTone {
   const StatusTone(this.foreground, this.background);

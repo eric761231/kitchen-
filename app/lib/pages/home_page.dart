@@ -1,9 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../api.dart';
-import '../theme.dart';
+import '../chat/chat_store.dart';
+import '../push/push.dart';
+import '../push/push_controller.dart';
+import 'chat_page.dart';
+import 'me_page.dart';
+import 'widgets.dart';
 
-/// 主畫面：下方分頁切換。各分頁內容依計畫在 W2 之後逐步完成。
+/// 主畫面：上方分頁切換。未完成的分頁依計畫逐步加入。
 class HomePage extends StatefulWidget {
   const HomePage({super.key, required this.session});
   final Session session;
@@ -13,10 +20,12 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
+  late final _store = ChatStore(widget.session);
+  late final _push = PushController(widget.session);
   int _index = 0;
 
   static const _tabs = [
-    (icon: Icons.chat_bubble_outline, label: '聊天', note: '群組與小助手私訊（W2）'),
+    (icon: Icons.chat_bubble_outline, label: '聊天', note: ''),
     (icon: Icons.checklist, label: '待辦', note: '未結案的耗材、冰箱、點心事項（W4）'),
     (icon: Icons.add_a_photo_outlined, label: '回報', note: '一鍵缺貨與異常回報（W4）'),
     (icon: Icons.kitchen_outlined, label: '冰箱', note: '物品登記與到期提醒（W5）'),
@@ -24,62 +33,67 @@ class _HomePageState extends State<HomePage> {
   ];
 
   @override
-  Widget build(BuildContext context) {
-    final tab = _tabs[_index];
-    return Scaffold(
-      appBar: AppBar(title: Text(tab.label)),
-      body: _index == _tabs.length - 1 ? _MePage(session: widget.session) : _Placeholder(note: tab.note),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _index,
-        onDestinationSelected: (i) => setState(() => _index = i),
-        destinations: [for (final t in _tabs) NavigationDestination(icon: Icon(t.icon), label: t.label)],
-      ),
+  void initState() {
+    super.initState();
+    _store.start();
+    _store.setReading(true);
+    unawaited(_push.init());
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => listenOpenRoom((_) {
+        if (mounted) _select(0); // 目前只有一個對話，點通知就到聊天分頁
+      }),
     );
   }
-}
-
-class _Placeholder extends StatelessWidget {
-  const _Placeholder({required this.note});
-  final String note;
 
   @override
-  Widget build(BuildContext context) => Center(
-        child: Padding(
-          padding: const EdgeInsets.all(Space.xl),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Icon(Icons.construction_outlined, size: 40, color: Theme.of(context).colorScheme.onSurfaceVariant),
-            const SizedBox(height: Space.md),
-            Text('開發中', style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: Space.xs),
-            Text(note, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant), textAlign: TextAlign.center),
-          ]),
-        ),
-      );
-}
+  void dispose() {
+    _store.dispose();
+    _push.dispose();
+    super.dispose();
+  }
 
-class _MePage extends StatelessWidget {
-  const _MePage({required this.session});
-  final Session session;
-
-  static const _roleNames = {'admin': '管理者', 'buyer': '採買', 'member': '同事'};
+  void _select(int index) {
+    setState(() => _index = index);
+    _store.setReading(index == 0);
+  }
 
   @override
   Widget build(BuildContext context) {
-    final u = session.user!;
-    return ListView(
-      children: [
-        ListTile(
-          leading: const CircleAvatar(child: Icon(Icons.person)),
-          title: Text(u.displayName),
-          subtitle: Text('${u.username}・${_roleNames[u.role] ?? u.role}'),
+    return Scaffold(
+      body: SafeArea(
+        child: Column(
+          children: [
+            // 分頁放上方，下方留給聊天輸入列
+            ListenableBuilder(
+              listenable: _store,
+              builder: (context, _) {
+                final unread = _store.group?.unread ?? 0;
+                return NavigationBar(
+                  selectedIndex: _index,
+                  onDestinationSelected: _select,
+                  destinations: [
+                    for (final (i, t) in _tabs.indexed)
+                      NavigationDestination(
+                        icon: Badge.count(count: unread, isLabelVisible: i == 0 && unread > 0, child: Icon(t.icon)),
+                        label: t.label,
+                      ),
+                  ],
+                );
+              },
+            ),
+            Expanded(
+              child: IndexedStack(
+                index: _index,
+                children: [
+                  ChatView(store: _store, push: _push),
+                  for (final t in _tabs.sublist(1, _tabs.length - 1)) StateMessage(icon: Icons.construction_outlined, title: '開發中', note: t.note),
+                  MePage(session: widget.session, push: _push),
+                ],
+              ),
+            ),
+          ],
         ),
-        const Divider(),
-        ListTile(
-          leading: const Icon(Icons.logout),
-          title: const Text('登出這台裝置'),
-          onTap: () => session.logout(),
-        ),
-      ],
+      ),
     );
   }
 }

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'api.dart';
 import 'pages/home_page.dart';
 import 'pages/login_page.dart';
+import 'pages/widgets.dart';
 import 'theme.dart';
 
 void main() {
@@ -24,6 +25,7 @@ class KitchenApp extends StatelessWidget {
         listenable: session,
         builder: (context, _) {
           if (!session.ready) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+          if (session.offline) return OfflinePage(onRetry: session.restore);
           return session.loggedIn ? HomePage(session: session) : LoginPage(session: session);
         },
       ),

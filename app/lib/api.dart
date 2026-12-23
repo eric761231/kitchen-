@@ -56,6 +56,16 @@ class Session extends ChangeNotifier {
 
   bool get loggedIn => user != null;
 
+  /// 本機仍有登入憑證，只是連不上伺服器，不需要重新輸入密碼
+  bool get offline => ready && !loggedIn && _refresh != null;
+
+  String? get accessToken => _access;
+
+  Uri get wsUri {
+    final u = apiUri('/ws');
+    return u.replace(scheme: u.scheme == 'https' ? 'wss' : 'ws');
+  }
+
   /// 啟動時用已存的 Refresh Token 恢復登入。
   Future<void> restore() async {
     final prefs = await SharedPreferences.getInstance();
@@ -107,6 +117,14 @@ class Session extends ChangeNotifier {
   /// 同時只跑一個續期請求，避免輪替後的舊 Token 被重複使用而觸發撤銷。
   Future<bool> _doRefresh() => _refreshing ??= () async {
         try {
+          // 另一個分頁可能已經換過 Token；用舊的會被當成外洩而撤銷裝置
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.reload();
+          _refresh = prefs.getString(_kRefresh);
+          if (_refresh == null) {
+            await _clear();
+            return false;
+          }
           final res = await http.post(apiUri('/api/auth/refresh'),
               headers: _baseHeaders, body: jsonEncode({'refresh_token': _refresh}));
           if (res.statusCode == 401) {
@@ -123,21 +141,34 @@ class Session extends ChangeNotifier {
       }();
 
   /// 帶 Token 呼叫 API；401 時續期一次再重試。
-  Future<dynamic> send(String method, String path, {Object? body}) async {
+  Future<dynamic> send(String method, String path, {Object? body}) async =>
+      _decode(await _request(method, path, body: body == null ? null : utf8.encode(jsonEncode(body))));
+
+  /// 上傳檔案內容。行動網路較慢，給較長的時間。
+  Future<dynamic> upload(String path, Uint8List bytes) async =>
+      _decode(await _request('POST', path, body: bytes, contentType: 'application/octet-stream', timeout: const Duration(seconds: 90)));
+
+  /// 下載需登入的檔案。
+  Future<Uint8List> download(String path) async {
+    final res = await _request('GET', path, timeout: const Duration(seconds: 60));
+    if (res.statusCode >= 400) _decode(res);
+    return res.bodyBytes;
+  }
+
+  Future<http.Response> _request(String method, String path,
+      {List<int>? body, String contentType = 'application/json', Duration timeout = const Duration(seconds: 20)}) async {
     Future<http.Response> go() {
       final req = http.Request(method, apiUri(path));
-      req.headers.addAll(_baseHeaders);
+      req.headers.addAll({..._baseHeaders, 'content-type': contentType});
       if (_access != null) req.headers['authorization'] = 'Bearer $_access';
-      if (body != null) req.body = jsonEncode(body);
-      return req.send().then(http.Response.fromStream);
+      if (body != null) req.bodyBytes = body;
+      return req.send().then(http.Response.fromStream).timeout(timeout);
     }
 
-    var res = await go();
-    if (res.statusCode == 401 && _refresh != null && await _doRefresh()) {
-      res = await go();
-    }
-    if (res.statusCode == 401) await _clear();
-    return _decode(res);
+    final res = await go();
+    // 續期時若只是連不上，保留登入狀態；確定失效時 _doRefresh 已經登出
+    if (res.statusCode == 401 && _refresh != null && await _doRefresh()) return go();
+    return res;
   }
 
   dynamic _decode(http.Response res) {

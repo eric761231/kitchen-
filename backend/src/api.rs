@@ -4,7 +4,7 @@ use axum::{
     Json, Router,
     extract::{Path, State},
     http::HeaderMap,
-    routing::{get, post, put},
+    routing::{get, post},
 };
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
@@ -26,7 +26,6 @@ pub fn router() -> Router<AppState> {
         .route("/api/auth/refresh", post(refresh))
         .route("/api/auth/logout", post(logout))
         .route("/api/me", get(me))
-        .route("/api/me/push-token", put(set_push_token))
         .route("/api/admin/users", get(list_users).post(create_user))
         .route("/api/admin/users/{id}/invite", post(reissue_invite))
         .route("/api/admin/users/{id}/disable", post(disable_user))
@@ -218,7 +217,7 @@ async fn refresh(State(state): State<AppState>, Json(req): Json<RefreshReq>) -> 
 
     if swapped.rows_affected() == 0 {
         let reused = sqlx::query(
-            "UPDATE devices SET revoked_at = ?2, push_token = NULL
+            "UPDATE devices SET revoked_at = ?2, push_subscription = NULL
              WHERE id = ?1 AND revoked_at IS NULL AND refresh_expires_at > ?2",
         )
         .bind(device_id)
@@ -227,6 +226,7 @@ async fn refresh(State(state): State<AppState>, Json(req): Json<RefreshReq>) -> 
         .await?;
         tx.commit().await?;
         if reused.rows_affected() > 0 {
+            state.chat.kick_device(device_id);
             tracing::warn!(%device_id, "refresh token reuse detected; device revoked");
         }
         return Err(AppError::Unauthorized);
@@ -247,11 +247,12 @@ async fn refresh(State(state): State<AppState>, Json(req): Json<RefreshReq>) -> 
 }
 
 async fn logout(State(state): State<AppState>, user: AuthUser) -> AppResult<Json<serde_json::Value>> {
-    sqlx::query("UPDATE devices SET revoked_at = ?2, push_token = NULL WHERE id = ?1")
+    sqlx::query("UPDATE devices SET revoked_at = ?2, push_subscription = NULL WHERE id = ?1")
         .bind(user.device_id)
         .bind(Utc::now())
         .execute(&state.db)
         .await?;
+    state.chat.kick_device(user.device_id);
     Ok(ok())
 }
 
@@ -269,25 +270,6 @@ async fn me(State(state): State<AppState>, user: AuthUser) -> AppResult<Json<MeR
         .fetch_one(&state.db)
         .await?;
     Ok(Json(MeResp { user: u, device_id: user.device_id }))
-}
-
-#[derive(Deserialize)]
-struct PushTokenReq {
-    token: Option<String>,
-}
-
-async fn set_push_token(State(state): State<AppState>, user: AuthUser, Json(req): Json<PushTokenReq>) -> AppResult<Json<serde_json::Value>> {
-    let token = req.token.map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
-    if token.as_ref().is_some_and(|t| t.len() > 4096) {
-        return Err(AppError::BadRequest("推播 Token 過長".into()));
-    }
-    sqlx::query("UPDATE devices SET push_token = ?2, last_seen_at = ?3 WHERE id = ?1")
-        .bind(user.device_id)
-        .bind(token)
-        .bind(Utc::now())
-        .execute(&state.db)
-        .await?;
-    Ok(ok())
 }
 
 // ---------- 管理者 ----------
@@ -385,7 +367,7 @@ async fn insert_invite(tx: &mut Tx<'_>, user_id: Uuid) -> AppResult<InviteResp> 
 }
 
 async fn revoke_all_devices(tx: &mut Tx<'_>, user_id: Uuid) -> AppResult<()> {
-    sqlx::query("UPDATE devices SET revoked_at = ?2, push_token = NULL WHERE user_id = ?1 AND revoked_at IS NULL")
+    sqlx::query("UPDATE devices SET revoked_at = ?2, push_subscription = NULL WHERE user_id = ?1 AND revoked_at IS NULL")
         .bind(user_id)
         .bind(Utc::now())
         .execute(&mut **tx)
@@ -412,6 +394,7 @@ async fn reissue_invite(State(state): State<AppState>, user: AuthUser, Path(id):
     revoke_all_devices(&mut tx, id).await?;
     let invite = insert_invite(&mut tx, id).await?;
     tx.commit().await?;
+    state.chat.kick_user(id);
     Ok(Json(invite))
 }
 
@@ -431,6 +414,7 @@ async fn disable_user(State(state): State<AppState>, user: AuthUser, Path(id): P
     }
     revoke_all_devices(&mut tx, id).await?;
     tx.commit().await?;
+    state.chat.kick_user(id);
     Ok(ok())
 }
 
@@ -441,7 +425,7 @@ struct DeviceView {
     display_name: String,
     name: String,
     platform: String,
-    has_push_token: bool,
+    push_enabled: bool,
     created_at: DateTime<Utc>,
     last_seen_at: DateTime<Utc>,
     revoked_at: Option<DateTime<Utc>>,
@@ -450,7 +434,7 @@ struct DeviceView {
 async fn list_devices(State(state): State<AppState>, user: AuthUser) -> AppResult<Json<Vec<DeviceView>>> {
     user.require_admin()?;
     let rows = sqlx::query_as(
-        "SELECT d.id, d.user_id, u.display_name, d.name, d.platform, d.push_token IS NOT NULL AS has_push_token,
+        "SELECT d.id, d.user_id, u.display_name, d.name, d.platform, d.push_subscription IS NOT NULL AS push_enabled,
                 d.created_at, d.last_seen_at, d.revoked_at
          FROM devices d JOIN users u ON u.id = d.user_id
          ORDER BY d.revoked_at IS NOT NULL, d.last_seen_at DESC",
@@ -462,7 +446,7 @@ async fn list_devices(State(state): State<AppState>, user: AuthUser) -> AppResul
 
 async fn revoke_device(State(state): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> AppResult<Json<serde_json::Value>> {
     user.require_admin()?;
-    let res = sqlx::query("UPDATE devices SET revoked_at = ?2, push_token = NULL WHERE id = ?1 AND revoked_at IS NULL")
+    let res = sqlx::query("UPDATE devices SET revoked_at = ?2, push_subscription = NULL WHERE id = ?1 AND revoked_at IS NULL")
         .bind(id)
         .bind(Utc::now())
         .execute(&state.db)
@@ -470,5 +454,6 @@ async fn revoke_device(State(state): State<AppState>, user: AuthUser, Path(id): 
     if res.rows_affected() == 0 {
         return Err(AppError::NotFound);
     }
+    state.chat.kick_device(id);
     Ok(ok())
 }

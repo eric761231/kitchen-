@@ -129,20 +129,24 @@ impl FromRequestParts<AppState> for AuthUser {
             .and_then(|v| v.to_str().ok())
             .ok_or(AppError::Unauthorized)?;
         let token = header.strip_prefix("Bearer ").ok_or(AppError::Unauthorized)?;
-        let claims = decode_access_token(&state.config.jwt_secret, token).ok_or(AppError::Unauthorized)?;
-
-        // 每次請求都查裝置與帳號狀態，撤銷裝置或停用帳號會立即生效。
-        let row: Option<(String,)> = sqlx::query_as(
-            "SELECT u.role FROM devices d JOIN users u ON u.id = d.user_id
-             WHERE d.id = ?1 AND d.user_id = ?2 AND d.revoked_at IS NULL AND u.disabled_at IS NULL",
-        )
-        .bind(claims.did)
-        .bind(claims.sub)
-        .fetch_optional(&state.db)
-        .await?;
-        let (role,) = row.ok_or(AppError::Unauthorized)?;
-        Ok(AuthUser { user_id: claims.sub, device_id: claims.did, role })
+        authenticate(state, token).await
     }
+}
+
+/// 驗證 Access Token（HTTP 與 WebSocket 共用）。
+/// 每次都查裝置與帳號狀態，撤銷裝置或停用帳號會立即生效。
+pub async fn authenticate(state: &AppState, token: &str) -> Result<AuthUser, AppError> {
+    let claims = decode_access_token(&state.config.jwt_secret, token).ok_or(AppError::Unauthorized)?;
+    let row: Option<(String,)> = sqlx::query_as(
+        "SELECT u.role FROM devices d JOIN users u ON u.id = d.user_id
+         WHERE d.id = ?1 AND d.user_id = ?2 AND d.revoked_at IS NULL AND u.disabled_at IS NULL",
+    )
+    .bind(claims.did)
+    .bind(claims.sub)
+    .fetch_optional(&state.db)
+    .await?;
+    let (role,) = row.ok_or(AppError::Unauthorized)?;
+    Ok(AuthUser { user_id: claims.sub, device_id: claims.did, role })
 }
 
 // ---------- 簡易限流（單機記憶體） ----------
