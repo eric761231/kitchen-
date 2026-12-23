@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../api.dart';
+import '../catalog/catalog.dart';
 import '../push/push.dart';
 import 'models.dart';
 
@@ -267,11 +268,9 @@ class ChatStore extends ChangeNotifier with WidgetsBindingObserver {
 
   // ---------- 缺貨通報 ----------
 
-  static const _fallbackItems = ['餐巾紙', '擦手紙', '酒精'];
-
   /// 通報（含最近完成的），以 id 為鍵；卡片、待辦、回報頁都從這裡讀
   final Map<String, SupplyTask> tasks = {};
-  List<String> supplyItems = _fallbackItems;
+  List<CatalogItem> supplyItems = const [];
   bool tasksLoaded = false;
   String? tasksError;
 
@@ -324,12 +323,12 @@ class ChatStore extends ChangeNotifier with WidgetsBindingObserver {
   int _creatingDrafts = 0;
 
   /// 還在冰箱裡的物品，快過期的在前，沒有到期日的最後
-  List<FridgeItem> get fridgeItems =>
-      fridge.values.where((i) => i.isOpen).toList()..sort((a, b) {
-        final x = a.expireOn, y = b.expireOn;
-        if (x == null || y == null) return x == y ? 0 : (x == null ? 1 : -1);
-        return x.compareTo(y);
-      });
+  List<FridgeItem> get fridgeItems => fridge.values.where((i) => i.isOpen).toList()
+    ..sort((a, b) {
+      final x = a.expireOn, y = b.expireOn;
+      if (x == null || y == null) return x == y ? 0 : (x == null ? 1 : -1);
+      return x.compareTo(y);
+    });
 
   /// 自己快到期或已過期的物品數（冰箱分頁的徽章）
   int get fridgeAttention => fridgeItems.where((i) => i.isOpen && i.ownerId == me && (i.daysLeft() ?? 99) <= 1).length;
@@ -413,11 +412,13 @@ class ChatStore extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  Session get session => _session;
+
   Future<void> loadTasks() async {
     try {
       final res = await _session.send('GET', '/api/tasks') as Map<String, dynamic>;
       final list = [for (final j in res['tasks'] as List<dynamic>) SupplyTask.fromJson(j as Map<String, dynamic>)];
-      supplyItems = [for (final i in res['items'] as List<dynamic>) i as String];
+      supplyItems = [for (final i in res['items'] as List<dynamic>) CatalogItem.fromJson(i as Map<String, dynamic>)];
       list.forEach(_putTask);
       tasksError = null;
       tasksLoaded = true;
@@ -428,9 +429,10 @@ class ChatStore extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// 回報缺貨。同一品項已有通報時伺服器會拒絕，並說明目前狀態。
-  Future<SupplyTask> reportSupply(String item, Uint8List photo) async {
+  Future<SupplyTask> reportSupply(String item, Uint8List photo, {bool isNew = false, String? icon}) async {
     try {
-      final res = await _session.upload('/api/supplies/${Uri.encodeComponent(item)}/report', photo);
+      final q = isNew ? '?new=true${icon == null ? '' : '&icon=${Uri.encodeQueryComponent(icon)}'}' : '';
+      final res = await _session.upload('/api/supplies/${Uri.encodeComponent(item)}/report$q', photo);
       final t = SupplyTask.fromJson(res as Map<String, dynamic>);
       _putTask(t);
       return t;

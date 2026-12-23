@@ -231,13 +231,15 @@ async fn calendar(State(state): State<AppState>, _user: AuthUser, Query(q): Quer
         let leaves = by_day.remove(&day).unwrap_or_default();
         let (am, pm) = presence(staff, &leaves);
         let snack = snacks.remove(&day).map(|s| {
-            let away = leaves.iter().any(|l| l.user_id == s.assignee_id && l.part == "full");
-            json!({ "id": s.id, "day": s.day, "assignee_id": s.assignee_id, "assignee_name": s.assignee_name, "created_by": s.created_by, "note": s.note, "status": s.status, "assignee_away": away })
+            let away = leaves.iter().any(|l| l.user_id == s.provider_id && l.part == "full");
+            json!({ "id": s.id, "day": s.day, "provider_id": s.provider_id, "provider_name": s.provider_name, "item": s.item, "no": s.no, "icon": s.icon, "provider_no": s.provider_no, "provider_away": away })
         });
         days.push(json!({ "date": day, "leaves": leaves, "present_am": am, "present_pm": pm, "snack": snack }));
         day = day.succ_opt().expect("in range");
     }
-    Ok(Json(json!({ "month": format!("{:04}-{:02}", first.year(), first.month()), "staff": staff, "today": today(), "days": days })))
+    let members: Vec<(Uuid, String)> = sqlx::query_as("SELECT id, display_name FROM users WHERE disabled_at IS NULL ORDER BY display_name").fetch_all(&state.db).await?;
+    let members: Vec<Value> = members.into_iter().map(|(id, name)| json!({ "id": id, "name": name })).collect();
+    Ok(Json(json!({ "month": format!("{:04}-{:02}", first.year(), first.month()), "staff": staff, "members": members, "today": today(), "days": days })))
 }
 
 #[derive(Deserialize)]
@@ -247,10 +249,23 @@ struct CreateReq {
     part: String,
     /// 每週重複到這天（含）；只能搭配單一天的休假
     repeat_until: Option<NaiveDate>,
+    /// 管理者替同事登記班表時指定；一般同事只能登記自己的
+    user_id: Option<Uuid>,
 }
 
 async fn create(State(state): State<AppState>, user: AuthUser, Json(req): Json<CreateReq>) -> AppResult<Json<Value>> {
     let today = today();
+    let for_user = match req.user_id {
+        Some(id) if id != user.user_id => {
+            if user.role != "admin" {
+                return Err(AppError::Forbidden);
+            }
+            let exists: Option<(i64,)> = sqlx::query_as("SELECT 1 FROM users WHERE id = ?1 AND disabled_at IS NULL").bind(id).fetch_optional(&state.db).await?;
+            exists.ok_or_else(|| AppError::BadRequest("找不到這位同事".into()))?;
+            id
+        }
+        _ => user.user_id,
+    };
     let part = Part::parse(&req.part).ok_or_else(|| AppError::BadRequest("時段只能是全天、上午或下午".into()))?;
     let end_on = req.end_on.unwrap_or(req.start_on);
     if req.start_on < today {
@@ -274,7 +289,7 @@ async fn create(State(state): State<AppState>, user: AuthUser, Json(req): Json<C
         }
     }
     let (active,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM leaves WHERE user_id = ?1 AND cancelled_at IS NULL AND COALESCE(repeat_until, end_on) >= ?2")
-        .bind(user.user_id)
+        .bind(for_user)
         .bind(today)
         .fetch_one(&state.db)
         .await?;
@@ -283,12 +298,12 @@ async fn create(State(state): State<AppState>, user: AuthUser, Json(req): Json<C
     }
 
     // 自己同一天已經有重疊時段的休假就不能再登記（全日與任何時段重疊；上午加下午可以並存）
-    let new = LeaveRow { id: Uuid::new_v4(), user_id: user.user_id, user_name: String::new(), start_on: req.start_on, end_on, part: req.part.clone(), repeat_until: req.repeat_until };
+    let new = LeaveRow { id: Uuid::new_v4(), user_id: for_user, user_name: String::new(), start_on: req.start_on, end_on, part: req.part.clone(), repeat_until: req.repeat_until };
     let last = new.last_day();
     let wanted = occurrences(&new, &HashSet::new(), req.start_on, last);
     let (rows, skips) = load(&state.db, req.start_on, last).await?;
     let none = HashSet::new();
-    for existing in rows.iter().filter(|r| r.user_id == user.user_id) {
+    for existing in rows.iter().filter(|r| r.user_id == for_user) {
         let days: HashSet<NaiveDate> = occurrences(existing, skips.get(&existing.id).unwrap_or(&none), req.start_on, last).into_iter().collect();
         if let Some(day) = wanted.iter().find(|d| days.contains(d) && existing.part().overlaps(part)) {
             return Err(AppError::Conflict(format!("{} 已經有休假了", day.format("%-m/%-d"))));
@@ -297,7 +312,7 @@ async fn create(State(state): State<AppState>, user: AuthUser, Json(req): Json<C
 
     sqlx::query("INSERT INTO leaves (id, user_id, start_on, end_on, part, repeat_until, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")
         .bind(new.id)
-        .bind(user.user_id)
+        .bind(for_user)
         .bind(req.start_on)
         .bind(end_on)
         .bind(&req.part)

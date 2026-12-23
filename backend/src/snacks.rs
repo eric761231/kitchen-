@@ -1,8 +1,9 @@
-//! 點心日：某天由某人負責準備點心。
+//! 點心日：某天由某位同事提供某樣點心。
 //!
+//! - 提供者自己輸入「要準備什麼」（餐點名稱），登記後大家都看得到由誰提供。
+//! - 系統依班表（誰休假）排出「最多人上班」的日期當建議（`suggest`），讓點心剛好有人吃。
 //! - 同一天只能有一個點心日（資料庫唯一索引保證，同時登記也只會成功一個）。
-//! - 前一天與當天各提醒負責人一次（當天只有還沒買好時才提醒）；負責人按「買好了」後通知所有人。
-//! - 提醒與通知都是小助手在群組的訊息；月曆會標示負責人當天是否整天休假。
+//! - 當天早上小助手在群組公布一次；負責人（提供者）或管理者可取消。
 
 use std::collections::HashMap;
 
@@ -11,7 +12,7 @@ use axum::{
     extract::{Path, State},
     routing::{delete, get, post},
 };
-use chrono::{DateTime, Days, Local, NaiveDate, Timelike, Utc};
+use chrono::{DateTime, Datelike, Days, Local, NaiveDate, Timelike, Utc, Weekday};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -24,25 +25,30 @@ use crate::{
     leaves,
 };
 
-const MAX_NOTE_CHARS: usize = 60;
+const MAX_ITEM_CHARS: usize = 40;
+/// 建議最多看幾天後
+const SUGGEST_DAYS: u64 = 60;
 
 pub fn router() -> Router<AppState> {
-    Router::new().route("/api/members", get(members)).route("/api/snacks", post(create)).route("/api/snacks/{id}", delete(cancel)).route("/api/snacks/{id}/bought", post(bought))
+    Router::new().route("/api/snacks", post(create)).route("/api/snacks/suggest", get(suggest)).route("/api/snacks/{id}", delete(cancel))
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct SnackView {
     pub id: Uuid,
     pub day: NaiveDate,
-    pub assignee_id: Uuid,
-    pub assignee_name: String,
-    pub note: String,
-    /// planned／bought
-    pub status: String,
-    pub created_by: Uuid,
+    pub provider_id: Uuid,
+    pub provider_name: String,
+    /// 餐點名稱
+    pub item: String,
+    /// 流水編號
+    pub no: i64,
+    pub icon: String,
+    /// 提供者的員工編號（沒設定就用帳號）
+    pub provider_no: String,
 }
 
-const SELECT_SNACK: &str = "SELECT s.id, s.day, s.assignee_id, u.display_name AS assignee_name, s.note, s.status, s.created_by
+const SELECT_SNACK: &str = "SELECT s.id, s.day, s.assignee_id AS provider_id, u.display_name AS provider_name, s.note AS item, s.no, s.icon, COALESCE(u.employee_no, u.username) AS provider_no
      FROM snack_days s JOIN users u ON u.id = s.assignee_id";
 
 async fn view(db: &Db, id: Uuid) -> AppResult<SnackView> {
@@ -59,19 +65,13 @@ pub async fn in_range(db: &Db, from: NaiveDate, to: NaiveDate) -> AppResult<Hash
     Ok(rows.into_iter().map(|s| (s.day, s)).collect())
 }
 
-/// 同事名單（指定點心負責人用）
-async fn members(State(state): State<AppState>, _user: AuthUser) -> AppResult<Json<Value>> {
-    let rows: Vec<(Uuid, String)> = sqlx::query_as("SELECT id, display_name FROM users WHERE disabled_at IS NULL ORDER BY display_name").fetch_all(&state.db).await?;
-    Ok(Json(json!({ "members": rows.into_iter().map(|(id, name)| json!({ "id": id, "name": name })).collect::<Vec<_>>() })))
-}
-
 #[derive(Deserialize)]
 struct CreateReq {
     day: NaiveDate,
-    /// 負責人；不帶就是自己
-    assignee_id: Option<Uuid>,
-    #[serde(default)]
-    note: String,
+    /// 餐點名稱（必填）
+    item: String,
+    /// 圖示（emoji）；沒給就依名稱或選單決定
+    icon: Option<String>,
 }
 
 async fn create(State(state): State<AppState>, user: AuthUser, Json(req): Json<CreateReq>) -> AppResult<Json<SnackView>> {
@@ -79,134 +79,136 @@ async fn create(State(state): State<AppState>, user: AuthUser, Json(req): Json<C
     if req.day < today || req.day > today + Days::new(365) {
         return Err(AppError::BadRequest("點心日要在今天到一年內".into()));
     }
-    let note = req.note.trim();
-    if note.chars().count() > MAX_NOTE_CHARS {
-        return Err(AppError::BadRequest(format!("備註最多 {MAX_NOTE_CHARS} 字")));
-    }
-    let assignee = req.assignee_id.unwrap_or(user.user_id);
-    let exists: Option<(i64,)> = sqlx::query_as("SELECT 1 FROM users WHERE id = ?1 AND disabled_at IS NULL").bind(assignee).fetch_optional(&state.db).await?;
-    if exists.is_none() {
-        return Err(AppError::BadRequest("找不到這位同事".into()));
+    let item = req.item.trim();
+    if item.is_empty() || item.chars().count() > MAX_ITEM_CHARS {
+        return Err(AppError::BadRequest(format!("請輸入要準備的餐點（1～{MAX_ITEM_CHARS} 字）")));
     }
     let id = Uuid::new_v4();
     let now = Utc::now();
+    let icon = crate::catalog::ensure_and_bump(&state.db, "snack", item, req.icon.as_deref(), user.user_id).await?;
     let inserted: Option<(Uuid,)> = sqlx::query_as(
-        "INSERT INTO snack_days (id, day, assignee_id, note, status, created_by, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, 'planned', ?5, ?6, ?6) ON CONFLICT (day) WHERE status <> 'cancelled' DO NOTHING RETURNING id",
+        "INSERT INTO snack_days (id, day, assignee_id, note, status, created_by, created_at, updated_at, no, icon)
+         VALUES (?1, ?2, ?3, ?4, 'planned', ?3, ?5, ?5, (SELECT COALESCE(MAX(no), 0) + 1 FROM snack_days), ?6) ON CONFLICT (day) WHERE status <> 'cancelled' DO NOTHING RETURNING id",
     )
     .bind(id)
     .bind(req.day)
-    .bind(assignee)
-    .bind(note)
     .bind(user.user_id)
+    .bind(item)
     .bind(now)
+    .bind(&icon)
     .fetch_optional(&state.db)
     .await?;
     if inserted.is_none() {
-        return Err(AppError::Conflict("這天已經有人負責點心了".into()));
+        return Err(AppError::Conflict("這天已經有人提供點心了".into()));
     }
-    let snack = view(&state.db, id).await?;
-    if assignee != user.user_id {
-        // 被指派的人要知道
-        let text = format!("{}安排你負責 {} 的點心", display_name(&state.db, user.user_id).await?, req.day.format("%-m/%-d"));
-        chat::post_assistant_message(&state, &text, Some(assignee)).await?;
-    }
-    Ok(Json(snack))
+    Ok(Json(view(&state.db, id).await?))
 }
 
-async fn display_name(db: &Db, id: Uuid) -> AppResult<String> {
-    let name: Option<(String,)> = sqlx::query_as("SELECT display_name FROM users WHERE id = ?1").bind(id).fetch_optional(db).await?;
-    Ok(name.map(|(n,)| n).unwrap_or_default())
-}
-
-/// 買好了：通知所有人。負責人或管理者可按；重複按不會重複通知。
-async fn bought(State(state): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> AppResult<Json<SnackView>> {
-    let now = Utc::now();
-    let changed = sqlx::query("UPDATE snack_days SET status = 'bought', bought_at = ?2, updated_at = ?2 WHERE id = ?1 AND status = 'planned' AND (assignee_id = ?3 OR ?4 = 1)")
+/// 取消點心日：提供者本人或管理者
+async fn cancel(State(state): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> AppResult<Json<Value>> {
+    let changed = sqlx::query("UPDATE snack_days SET status = 'cancelled', updated_at = ?2 WHERE id = ?1 AND status <> 'cancelled' AND (assignee_id = ?3 OR ?4 = 1)")
         .bind(id)
-        .bind(now)
+        .bind(Utc::now())
         .bind(user.user_id)
         .bind(user.role == "admin")
         .execute(&state.db)
         .await?
         .rows_affected();
-    let snack = view(&state.db, id).await?;
-    if changed == 0 {
-        return match snack.status.as_str() {
-            "bought" if snack.assignee_id == user.user_id || user.role == "admin" => Ok(Json(snack)),
-            "bought" => Err(AppError::Forbidden),
-            _ if snack.assignee_id != user.user_id => Err(AppError::Forbidden),
-            _ => Err(AppError::NotFound), // 已取消
-        };
-    }
-    let what = if snack.note.is_empty() { String::new() } else { format!("：{}", snack.note) };
-    let when = if snack.day == leaves::today() { "今天".to_string() } else { snack.day.format("%-m/%-d").to_string() };
-    chat::post_assistant_message(&state, &format!("{}買好{when}的點心了{what}", snack.assignee_name), None).await?;
-    Ok(Json(snack))
-}
-
-/// 取消還沒買的點心日：登記的人、負責人或管理者
-async fn cancel(State(state): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> AppResult<Json<Value>> {
-    let changed = sqlx::query(
-        "UPDATE snack_days SET status = 'cancelled', updated_at = ?2
-         WHERE id = ?1 AND status = 'planned' AND (assignee_id = ?3 OR created_by = ?3 OR ?4 = 1)",
-    )
-    .bind(id)
-    .bind(Utc::now())
-    .bind(user.user_id)
-    .bind(user.role == "admin")
-    .execute(&state.db)
-    .await?
-    .rows_affected();
     if changed == 0 {
         let snack = view(&state.db, id).await?;
-        let allowed = snack.assignee_id == user.user_id || snack.created_by == user.user_id || user.role == "admin";
-        return Err(if !allowed { AppError::Forbidden } else if snack.status == "bought" { AppError::Conflict("已經買好了，不能取消".into()) } else { AppError::NotFound });
+        return Err(if snack.provider_id == user.user_id || user.role == "admin" { AppError::NotFound } else { AppError::Forbidden });
     }
     Ok(Json(json!({ "ok": true })))
 }
 
-/// 前一天、當天提醒負責人（只在 `reminder_hour` 之後；每個階段只提醒一次）。回傳這次發出幾則。
+#[derive(Serialize, Debug, PartialEq)]
+pub struct Suggestion {
+    pub date: NaiveDate,
+    pub present_am: i64,
+    pub present_pm: i64,
+    pub staff: i64,
+}
+
+/// 依在班人數由多到少排序；人數相同日期近的在前。週末不排；已有點心的日子不列。
+pub fn rank(days: &[(NaiveDate, i64, i64)], staff: i64, taken: &dyn Fn(NaiveDate) -> bool) -> Vec<Suggestion> {
+    let mut out: Vec<Suggestion> = days
+        .iter()
+        .filter(|(d, ..)| !matches!(d.weekday(), Weekday::Sat | Weekday::Sun) && !taken(*d))
+        .map(|&(date, present_am, present_pm)| Suggestion { date, present_am, present_pm, staff })
+        .collect();
+    out.sort_by_key(|s| (-(s.present_am + s.present_pm), s.date));
+    out
+}
+
+/// 點心日建議：未來幾週哪幾天上班的人最多，以及已經安排的點心日
+async fn suggest(State(state): State<AppState>, _user: AuthUser) -> AppResult<Json<Value>> {
+    let today = leaves::today();
+    let last = today + Days::new(SUGGEST_DAYS);
+    let staff = leaves::staff_count(&state.db).await?;
+    let by_day = leaves::leaves_by_day(&state.db, today, last).await?;
+    let taken = in_range(&state.db, today, last).await?;
+    // 從明天開始：當天才決定來不及準備
+    let days: Vec<(NaiveDate, i64, i64)> = (1..=SUGGEST_DAYS)
+        .map(|i| today + Days::new(i))
+        .map(|d| {
+            let (am, pm) = leaves::presence(staff, by_day.get(&d).map_or(&[][..], Vec::as_slice));
+            (d, am, pm)
+        })
+        .collect();
+    let ranked = rank(&days, staff, &|d| taken.contains_key(&d));
+    let mut scheduled: Vec<&SnackView> = taken.values().collect();
+    scheduled.sort_by_key(|s| s.day);
+    Ok(Json(json!({ "staff": staff, "suggestions": ranked.into_iter().take(10).collect::<Vec<_>>(), "scheduled": scheduled })))
+}
+
+/// 點心當天早上（`reminder_hour` 之後）在群組公布一次。回傳這次發出幾則。
 pub async fn sweep(state: &AppState, now: DateTime<Local>) -> AppResult<usize> {
     if now.hour() < state.config.reminder_hour {
         return Ok(0);
     }
     let today = now.date_naive();
-    let due: Vec<(Uuid, NaiveDate, Uuid, String, Option<String>)> = sqlx::query_as(
-        "SELECT s.id, s.day, s.assignee_id, u.display_name, s.notified_stage FROM snack_days s JOIN users u ON u.id = s.assignee_id
-         WHERE s.status = 'planned' AND s.day IN (?1, ?2) AND u.disabled_at IS NULL ORDER BY s.day",
+    let due: Vec<(Uuid, String, String)> = sqlx::query_as(
+        "SELECT s.id, u.display_name, s.note FROM snack_days s JOIN users u ON u.id = s.assignee_id
+         WHERE s.status = 'planned' AND s.day = ?1 AND s.notified_stage IS NULL",
     )
     .bind(today)
-    .bind(today + Days::new(1))
     .fetch_all(&state.db)
     .await?;
-
     let mut sent = 0;
-    for (id, day, assignee, name, previous) in due {
-        let stage = if day == today { "day" } else { "eve" };
-        let claimed = sqlx::query("UPDATE snack_days SET notified_stage = ?2 WHERE id = ?1 AND status = 'planned' AND notified_stage IS NOT ?2")
-            .bind(id)
-            .bind(stage)
-            .execute(&state.db)
-            .await?
-            .rows_affected();
+    for (id, name, item) in due {
+        // 先認領再發：重複執行、同時執行都只會公布一次
+        let claimed = sqlx::query("UPDATE snack_days SET notified_stage = 'day' WHERE id = ?1 AND status = 'planned' AND notified_stage IS NULL").bind(id).execute(&state.db).await?.rows_affected();
         if claimed == 0 {
             continue;
         }
-        let (_, am, pm) = leaves::presence_on(&state.db, day).await?;
+        let (_, am, pm) = leaves::presence_on(&state.db, today).await?;
         let people = if am == pm { format!("{am} 人") } else { format!("上午 {am} 人、下午 {pm} 人") };
-        let body = match stage {
-            "eve" => format!("{name}，明天輪到你準備點心（預計在班 {people}）。買好後到月曆按「買好了」"),
-            _ => format!("{name}，今天是你的點心日（今天在班 {people}），買好後到月曆按「買好了」"),
-        };
-        match chat::post_assistant_message(state, &body, Some(assignee)).await {
+        let body = format!("今天有點心：{item}（{name}提供）。今天在班 {people}");
+        match chat::post_assistant_message(state, &body, None).await {
             Ok(_) => sent += 1,
             Err(e) => {
-                // 沒發出去就放回去，下一輪再試
-                tracing::error!("snack reminder failed: {e}");
-                sqlx::query("UPDATE snack_days SET notified_stage = ?2 WHERE id = ?1 AND notified_stage = ?3").bind(id).bind(previous).bind(stage).execute(&state.db).await?;
+                tracing::error!("snack announcement failed: {e}");
+                sqlx::query("UPDATE snack_days SET notified_stage = NULL WHERE id = ?1").bind(id).execute(&state.db).await?;
             }
         }
     }
     Ok(sent)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn d(day: u32) -> NaiveDate {
+        NaiveDate::from_ymd_opt(2027, 1, day).unwrap() // 2027-01-04 是星期一
+    }
+
+    #[test]
+    fn ranks_by_headcount_then_date_and_skips_weekends_and_taken_days() {
+        let days = [(d(4), 3, 3), (d(5), 5, 5), (d(6), 5, 4), (d(7), 5, 5), (d(9), 5, 5), (d(10), 5, 5)];
+        let ranked = rank(&days, 5, &|day| day == d(7));
+        let order: Vec<NaiveDate> = ranked.iter().map(|s| s.date).collect();
+        // 1/7 已有點心、1/9（週六）與 1/10（週日）不排；5 號人數最多且最早
+        assert_eq!(order, vec![d(5), d(6), d(4)]);
+    }
 }

@@ -7,7 +7,7 @@
 use axum::{
     Json, Router,
     body::Bytes,
-    extract::{DefaultBodyLimit, Path, State},
+    extract::{DefaultBodyLimit, Path, Query, State},
     routing::{get, post},
 };
 use chrono::{DateTime, Duration, Utc};
@@ -24,7 +24,12 @@ use crate::{
     push::Notification,
 };
 
-pub const ITEMS: [&str; 3] = ["餐巾紙", "擦手紙", "酒精"];
+#[derive(serde::Deserialize, Default)]
+struct ReportQuery {
+    #[serde(default)]
+    new: bool,
+    icon: Option<String>,
+}
 /// 已到貨的通報在待辦頁保留幾天
 const KEEP_DONE_DAYS: i64 = 7;
 /// 改完狀態後可以復原的時間
@@ -43,6 +48,9 @@ pub fn router() -> Router<AppState> {
 pub struct TaskView {
     pub id: Uuid,
     pub item: String,
+    pub no: i64,
+    pub icon: String,
+    pub reporter_no: String,
     /// pending / ordered / arrived
     pub status: String,
     pub reporter_id: Uuid,
@@ -60,7 +68,7 @@ pub struct TaskView {
 }
 
 // 下面的 AssertSqlSafe 只組合本檔的常數與欄位名稱，沒有任何使用者輸入。
-const SELECT_TASK: &str = "SELECT t.id, t.item, t.status, t.reporter_id, r.display_name AS reporter_name,
+const SELECT_TASK: &str = "SELECT t.id, t.item, t.no, t.icon, COALESCE(r.employee_no, r.username) AS reporter_no, t.status, t.reporter_id, r.display_name AS reporter_name,
         t.image_id, t.image_width, t.image_height, o.display_name AS handler_name, t.updated_by,
         t.created_at, t.updated_at, t.ordered_at, t.arrived_at
      FROM supply_tasks t JOIN users r ON r.id = t.reporter_id LEFT JOIN users o ON o.id = t.ordered_by";
@@ -103,12 +111,15 @@ async fn list_tasks(State(state): State<AppState>, _user: AuthUser) -> AppResult
         .bind(Utc::now() - Duration::days(KEEP_DONE_DAYS))
         .fetch_all(&state.db)
         .await?;
-    Ok(Json(json!({ "items": ITEMS, "tasks": tasks })))
+    Ok(Json(json!({ "items": crate::catalog::items(&state.db, "supply").await?, "tasks": tasks })))
 }
 
 /// 回報缺貨：請求內容就是剩餘量的照片。
-async fn report(State(state): State<AppState>, user: AuthUser, Path(item): Path<String>, bytes: Bytes) -> AppResult<Json<TaskView>> {
-    if !ITEMS.contains(&item.as_str()) {
+async fn report(State(state): State<AppState>, user: AuthUser, Path(item): Path<String>, Query(q): Query<ReportQuery>, bytes: Bytes) -> AppResult<Json<TaskView>> {
+    let item = crate::catalog::clean_name(&item, crate::catalog::MAX_NAME_CHARS)?;
+    let known: Option<(i64,)> = sqlx::query_as("SELECT 1 FROM catalog_items WHERE kind = 'supply' AND name = ?1").bind(&item).fetch_optional(&state.db).await?;
+    // 選單沒有的品項要明確帶 new=1 才會新增，避免打錯字就多一個選項
+    if known.is_none() && !q.new {
         return Err(AppError::BadRequest("不支援這個品項".into()));
     }
     let already = |status: &str| AppError::Conflict(format!("{item}已有通報（{}），不需要重複回報", status_name(status)));
@@ -118,11 +129,18 @@ async fn report(State(state): State<AppState>, user: AuthUser, Path(item): Path<
     }
 
     let image = media::store(&state.config.media_dir, bytes).await?;
+    let icon = match crate::catalog::ensure_and_bump(&state.db, "supply", &item, q.icon.as_deref(), user.user_id).await {
+        Ok(i) => i,
+        Err(e) => {
+            media::remove(&state.config.media_dir, image.id).await;
+            return Err(e);
+        }
+    };
     let id = Uuid::new_v4();
     let now = Utc::now();
     let inserted = sqlx::query_as::<_, (Uuid,)>(
-        "INSERT INTO supply_tasks (id, item, status, reporter_id, image_id, image_width, image_height, created_at, updated_at)
-         VALUES (?1, ?2, 'pending', ?3, ?4, ?5, ?6, ?7, ?7)
+        "INSERT INTO supply_tasks (id, item, status, reporter_id, image_id, image_width, image_height, created_at, updated_at, no, icon)
+         VALUES (?1, ?2, 'pending', ?3, ?4, ?5, ?6, ?7, ?7, (SELECT COALESCE(MAX(no), 0) + 1 FROM supply_tasks), ?8)
          ON CONFLICT (item) WHERE status <> 'arrived' DO NOTHING RETURNING id",
     )
     .bind(id)
@@ -132,6 +150,7 @@ async fn report(State(state): State<AppState>, user: AuthUser, Path(item): Path<
     .bind(image.width)
     .bind(image.height)
     .bind(now)
+    .bind(&icon)
     .fetch_optional(&state.db)
     .await;
     match inserted {

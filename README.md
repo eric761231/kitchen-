@@ -20,7 +20,7 @@
 cd backend
 set JWT_SECRET=至少32字元的隨機字串
 cargo run                                   # 啟動伺服器（預設 127.0.0.1:8080，自動套用資料庫遷移）
-cargo run -- create-user boss 老闆 admin     # 建立帳號，印出邀請碼
+cargo run -- create-user boss 老闆 admin A001  # 建立帳號，印出邀請碼（員工編號可省略）
 cargo test                                  # 單元測試＋整合測試（暫存 SQLite，不影響正式資料）
 ```
 

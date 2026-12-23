@@ -5,7 +5,7 @@ use tracing_subscriber::EnvFilter;
 
 const USAGE: &str = "用法：
   kitchen-backend                                      啟動伺服器
-  kitchen-backend create-user <帳號> <顯示名稱> <角色>  建立帳號並印出邀請碼（角色：admin / buyer / member）
+  kitchen-backend create-user <帳號> <顯示名稱> <角色> [員工編號]  建立帳號並印出邀請碼（角色：admin / buyer / member）
   kitchen-backend backup <資料夾>                       線上備份資料庫（保留最新 30 份）與照片";
 
 #[tokio::main]
@@ -20,8 +20,8 @@ async fn main() -> anyhow::Result<()> {
 
     match args.first().map(String::as_str) {
         None | Some("serve") => serve(AppState::new(db, config).await?).await,
-        Some("create-user") if args.len() == 4 => {
-            let req = api::CreateUserReq { username: args[1].clone(), display_name: args[2].clone(), role: args[3].clone() };
+        Some("create-user") if args.len() == 4 || args.len() == 5 => {
+            let req = api::CreateUserReq { username: args[1].clone(), display_name: args[2].clone(), role: args[3].clone(), employee_no: args.get(4).cloned() };
             match api::create_user_with_invite(&db, &req).await {
                 Ok(inv) => {
                     println!("已建立帳號 {}，邀請碼：{}（{} 前有效）", req.username, inv.invite_code, inv.expires_at.format("%Y-%m-%d %H:%M UTC"));

@@ -301,6 +301,9 @@ pub struct CreateUserReq {
     pub username: String,
     pub display_name: String,
     pub role: String,
+    /// 員工編號（選填）；沒填時紀錄表顯示帳號
+    #[serde(default)]
+    pub employee_no: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -324,10 +327,14 @@ pub async fn create_user_with_invite(db: &Db, req: &CreateUserReq) -> AppResult<
         return Err(AppError::BadRequest("角色只能是 admin、buyer 或 member".into()));
     }
 
+    let employee_no = req.employee_no.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    if employee_no.is_some_and(|n| n.chars().count() > 20) {
+        return Err(AppError::BadRequest("員工編號最多 20 字".into()));
+    }
     let mut tx = db.begin().await?;
     let user_id = Uuid::new_v4();
     let inserted = sqlx::query(
-        "INSERT INTO users (id, username, display_name, role, created_at) VALUES (?1, ?2, ?3, ?4, ?5)
+        "INSERT INTO users (id, username, display_name, role, created_at, employee_no) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
          ON CONFLICT (username) DO NOTHING",
     )
     .bind(user_id)
@@ -335,6 +342,7 @@ pub async fn create_user_with_invite(db: &Db, req: &CreateUserReq) -> AppResult<
     .bind(display_name)
     .bind(&req.role)
     .bind(Utc::now())
+    .bind(employee_no)
     .execute(&mut *tx)
     .await?;
     if inserted.rows_affected() == 0 {

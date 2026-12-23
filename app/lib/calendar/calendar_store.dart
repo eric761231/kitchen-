@@ -37,23 +37,47 @@ class LeaveEntry {
 class SnackDay {
   SnackDay.fromJson(Map<String, dynamic> j)
     : id = j['id'] as String,
-      assigneeId = j['assignee_id'] as String,
-      assigneeName = j['assignee_name'] as String,
-      createdBy = j['created_by'] as String,
-      note = j['note'] as String,
-      status = j['status'] as String,
-      assigneeAway = j['assignee_away'] as bool? ?? false;
+      day = parseDay(j['day'] as String)!,
+      providerId = j['provider_id'] as String,
+      providerName = j['provider_name'] as String,
+      item = j['item'] as String,
+      no = j['no'] as int,
+      icon = j['icon'] as String,
+      providerNo = j['provider_no'] as String,
+      providerAway = j['provider_away'] as bool? ?? false;
 
   final String id;
-  final String assigneeId;
-  final String assigneeName;
-  final String createdBy;
-  final String note;
+  final DateTime day;
+  final String providerId;
+  final String providerName;
 
-  /// planned／bought
-  final String status;
-  final bool assigneeAway;
-  bool get bought => status == 'bought';
+  /// 餐點名稱（提供者自己輸入）
+  final String item;
+  final int no;
+  final String icon;
+
+  /// 提供者的員工編號
+  final String providerNo;
+
+  /// 提供者那天整天休假
+  final bool providerAway;
+}
+
+/// 點心日建議：某天的在班人數
+class SnackSuggestion {
+  SnackSuggestion.fromJson(Map<String, dynamic> j)
+    : date = parseDay(j['date'] as String)!,
+      presentAm = j['present_am'] as int,
+      presentPm = j['present_pm'] as int,
+      staff = j['staff'] as int;
+
+  final DateTime date;
+  final int presentAm;
+  final int presentPm;
+  final int staff;
+
+  /// 全天都在班的人數（取上午、下午較少的）
+  int get present => presentAm < presentPm ? presentAm : presentPm;
 }
 
 class CalDay {
@@ -80,6 +104,11 @@ class Member {
   final String name;
 }
 
+extension DayText on DateTime {
+  String get weekdayName => const ['一', '二', '三', '四', '五', '六', '日'][weekday - 1];
+  String get md => '$month/$day';
+}
+
 String monthKey(DateTime m) => '${m.year.toString().padLeft(4, '0')}-${m.month.toString().padLeft(2, '0')}';
 
 /// 月曆資料：一次載入一個月。休假與點心沒有即時推送，操作後與每次開啟都會重新載入。
@@ -90,6 +119,10 @@ class CalendarStore extends ChangeNotifier {
   final Map<String, List<CalDay>> _months = {};
   final Map<String, int> _staff = {};
   List<Member> members = [];
+  List<SnackSuggestion> suggestions = [];
+  List<SnackDay> scheduled = [];
+  bool snacksLoaded = false;
+  String? snacksError;
   String? error;
   bool loading = false;
   bool _disposed = false;
@@ -119,6 +152,7 @@ class CalendarStore extends ChangeNotifier {
       final res = await _session.send('GET', '/api/calendar?month=${monthKey(m)}') as Map<String, dynamic>;
       _months[monthKey(m)] = [for (final d in res['days'] as List<dynamic>) CalDay.fromJson(d as Map<String, dynamic>)];
       _staff[monthKey(m)] = res['staff'] as int;
+      members = [for (final x in res['members'] as List<dynamic>) Member((x as Map<String, dynamic>)['id'] as String, x['name'] as String)];
       error = null;
     } catch (e) {
       error = describeError(e);
@@ -127,15 +161,27 @@ class CalendarStore extends ChangeNotifier {
     _changed();
   }
 
-  Future<void> loadMembers() async {
-    if (members.isNotEmpty) return;
+  /// 點心日建議（最多人上班的日子）與已安排的點心
+  Future<void> loadSnacks() async {
     try {
-      final res = await _session.send('GET', '/api/members') as Map<String, dynamic>;
-      members = [for (final m in res['members'] as List<dynamic>) Member((m as Map<String, dynamic>)['id'] as String, m['name'] as String)];
-      _changed();
-    } catch (_) {
-      // 只影響「指定別人」的選單；預設仍是自己
+      final res = await _session.send('GET', '/api/snacks/suggest') as Map<String, dynamic>;
+      suggestions = [for (final j in res['suggestions'] as List<dynamic>) SnackSuggestion.fromJson(j as Map<String, dynamic>)];
+      scheduled = [for (final j in res['scheduled'] as List<dynamic>) SnackDay.fromJson(j as Map<String, dynamic>)];
+      snacksError = null;
+      snacksLoaded = true;
+    } catch (e) {
+      snacksError = describeError(e);
     }
+    _changed();
+  }
+
+  /// 某天的在班人數（用已載入的月曆；沒載入就是 null）
+  SnackSuggestion? presenceOn(DateTime d) {
+    final day = this.day(d);
+    final staff = this.staff(d);
+    return day == null || staff == null
+        ? null
+        : SnackSuggestion.fromJson({'date': formatDay(d), 'present_am': day.presentAm, 'present_pm': day.presentPm, 'staff': staff});
   }
 
   /// 動作成功後重新載入有關的月份
@@ -147,23 +193,39 @@ class CalendarStore extends ChangeNotifier {
     return result;
   }
 
-  Future<void> createLeave({required DateTime start, DateTime? end, required String part, DateTime? repeatUntil}) => _then(
+  Future<void> createLeave({required DateTime start, DateTime? end, required String part, DateTime? repeatUntil, String? userId}) => _then(
     _session.send(
       'POST',
       '/api/leaves',
-      body: {'start_on': formatDay(start), 'end_on': end == null ? null : formatDay(end), 'part': part, 'repeat_until': repeatUntil == null ? null : formatDay(repeatUntil)},
+      body: {
+        'start_on': formatDay(start),
+        'end_on': end == null ? null : formatDay(end),
+        'part': part,
+        'repeat_until': repeatUntil == null ? null : formatDay(repeatUntil),
+        'user_id': userId,
+      },
     ),
     [start, ?end, ?repeatUntil],
   );
 
   /// [day] 不是 null 時只取消那一天，否則取消整筆
-  Future<void> cancelLeave(LeaveEntry l, DateTime viewed, {required bool onlyThisDay}) =>
-      _then(_session.send('DELETE', '/api/leaves/${l.leaveId}${onlyThisDay ? '?day=${formatDay(viewed)}' : ''}'), [viewed, DateTime(viewed.year, viewed.month + 1), DateTime(viewed.year, viewed.month - 1)]);
+  Future<void> cancelLeave(LeaveEntry l, DateTime viewed, {required bool onlyThisDay}) => _then(
+    _session.send('DELETE', '/api/leaves/${l.leaveId}${onlyThisDay ? '?day=${formatDay(viewed)}' : ''}'),
+    [viewed, DateTime(viewed.year, viewed.month + 1), DateTime(viewed.year, viewed.month - 1)],
+  );
 
-  Future<void> createSnack(DateTime day, {String? assigneeId, String note = ''}) =>
-      _then(_session.send('POST', '/api/snacks', body: {'day': formatDay(day), 'assignee_id': assigneeId, 'note': note}), [day]);
+  Session get session => _session;
 
-  Future<void> snackBought(SnackDay s, DateTime day) => _then(_session.send('POST', '/api/snacks/${s.id}/bought'), [day]);
+  Future<void> createSnack(DateTime day, String item, {String? icon}) async {
+    try {
+      await _then(_session.send('POST', '/api/snacks', body: {'day': formatDay(day), 'item': item, 'icon': ?icon}), [day]);
+    } finally {
+      await loadSnacks(); // 失敗（例如被別人先登記）時也要更新建議
+    }
+  }
 
-  Future<void> cancelSnack(SnackDay s, DateTime day) => _then(_session.send('DELETE', '/api/snacks/${s.id}'), [day]);
+  Future<void> cancelSnack(SnackDay s) async {
+    await _then(_session.send('DELETE', '/api/snacks/${s.id}'), [s.day]);
+    await loadSnacks();
+  }
 }

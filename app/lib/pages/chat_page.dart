@@ -150,35 +150,41 @@ class _ChatViewState extends State<ChatView> {
     );
   }
 
-  Widget _composer(ChatRoom room) => Padding(
-    padding: const EdgeInsets.all(Space.sm),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        IconButton(
-          tooltip: '傳送照片',
-          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-          onPressed: () => _pickPhoto(room),
-          icon: const Icon(Icons.photo_camera_outlined),
-        ),
-        const SizedBox(width: Space.xs),
-        Expanded(
-          child: TextField(
-            controller: _input,
-            minLines: 1,
-            maxLines: 5,
-            keyboardType: TextInputType.multiline,
-            decoration: const InputDecoration(hintText: '輸入訊息'),
+  Widget _composer(ChatRoom room) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: Theme.of(context).colorScheme.surfaceContainerLowest,
+      border: Border(top: BorderSide(color: Theme.of(context).colorScheme.outlineVariant.withValues(alpha: 0.6))),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.all(Space.sm),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          IconButton(
+            tooltip: '傳送照片',
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            onPressed: () => _pickPhoto(room),
+            icon: const Icon(Icons.photo_camera_outlined),
           ),
-        ),
-        const SizedBox(width: Space.sm),
-        IconButton.filled(
-          tooltip: '送出',
-          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-          onPressed: () => _send(room),
-          icon: const Icon(Icons.send),
-        ),
-      ],
+          const SizedBox(width: Space.xs),
+          Expanded(
+            child: TextField(
+              controller: _input,
+              minLines: 1,
+              maxLines: 5,
+              keyboardType: TextInputType.multiline,
+              decoration: const InputDecoration(hintText: '輸入訊息'),
+            ),
+          ),
+          const SizedBox(width: Space.sm),
+          IconButton.filled(
+            tooltip: '送出',
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            onPressed: () => _send(room),
+            icon: const Icon(Icons.send),
+          ),
+        ],
+      ),
     ),
   );
 }
@@ -330,7 +336,7 @@ class _PushPrompt extends StatelessWidget {
   Widget build(BuildContext context) {
     final install = push.status == PushStatus.needsInstall;
     return Container(
-      color: Theme.of(context).colorScheme.surfaceContainerHigh,
+      color: Theme.of(context).colorScheme.secondaryContainer,
       padding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.sm),
       child: Row(
         children: [

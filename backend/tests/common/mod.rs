@@ -67,7 +67,7 @@ impl TestApp {
     }
 
     pub async fn create_user(&self, username: &str, role: &str) -> String {
-        let req = api::CreateUserReq { username: username.into(), display_name: format!("{username} 名稱"), role: role.into() };
+        let req = api::CreateUserReq { username: username.into(), display_name: format!("{username} 名稱"), role: role.into(), employee_no: None };
         api::create_user_with_invite(&self.db, &req).await.unwrap().invite_code
     }
 

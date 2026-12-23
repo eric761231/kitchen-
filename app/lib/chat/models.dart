@@ -16,6 +16,9 @@ class SupplyTask {
   SupplyTask({
     required this.id,
     required this.item,
+    required this.no,
+    required this.icon,
+    required this.reporterNo,
     required this.status,
     required this.reporterId,
     required this.reporterName,
@@ -29,6 +32,9 @@ class SupplyTask {
   factory SupplyTask.fromJson(Map<String, dynamic> j) => SupplyTask(
     id: j['id'] as String,
     item: j['item'] as String,
+    no: j['no'] as int,
+    icon: j['icon'] as String,
+    reporterNo: j['reporter_no'] as String,
     status: j['status'] as String,
     reporterId: j['reporter_id'] as String,
     reporterName: j['reporter_name'] as String,
@@ -41,6 +47,11 @@ class SupplyTask {
 
   final String id;
   final String item;
+
+  /// 流水編號、圖示、回報者的員工編號
+  final int no;
+  final String icon;
+  final String reporterNo;
 
   /// pending（待處理）／ordered（已叫貨）／arrived（已到貨）
   final String status;

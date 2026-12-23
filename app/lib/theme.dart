@@ -31,6 +31,12 @@ const double kPhotoBubbleWidth = 260;
 /// 通報卡片上的縮圖大小
 const double kTaskThumbSize = 72;
 
+/// 人名頭像直徑
+const double kAvatarSize = 36;
+
+/// 月曆格的高度
+const double kCalendarCellHeight = 64;
+
 /// 登記冰箱物品時，照片預覽的高度
 const double kFridgePreviewHeight = 160;
 
@@ -73,14 +79,66 @@ extension ThemeTokens on BuildContext {
 ThemeData buildTheme() {
   final cs = ColorScheme.fromSeed(seedColor: Colors.teal);
   final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.md));
-  return ThemeData(
-    colorScheme: cs,
-    useMaterial3: true,
+  final bigShape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.lg));
+  final base = ThemeData(colorScheme: cs, useMaterial3: true);
+  // 標題統一加粗一級，層級靠字重而不是放大字體
+  final text = base.textTheme.copyWith(
+    titleLarge: base.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+    titleMedium: base.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+    titleSmall: base.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600, color: cs.onSurfaceVariant),
+  );
+  return base.copyWith(
+    textTheme: text,
+    // 滑鼠移上去的回饋：所有可點的東西都會淡淡變色，游標變手指
+    hoverColor: cs.primary.withValues(alpha: 0.08),
+    focusColor: cs.primary.withValues(alpha: 0.12),
+    tooltipTheme: TooltipThemeData(
+      waitDuration: const Duration(milliseconds: 350),
+      decoration: BoxDecoration(color: cs.inverseSurface, borderRadius: BorderRadius.circular(Radii.sm)),
+      textStyle: text.labelMedium?.copyWith(color: cs.onInverseSurface),
+      padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: Space.xs),
+    ),
+    scaffoldBackgroundColor: cs.surface,
     extensions: [StatusColors.from(cs)],
-    cardTheme: CardThemeData(elevation: 0, color: cs.surfaceContainerLow, shape: shape, margin: EdgeInsets.zero),
+    appBarTheme: AppBarTheme(
+      backgroundColor: cs.surface,
+      surfaceTintColor: Colors.transparent,
+      scrolledUnderElevation: 0,
+      titleTextStyle: text.titleLarge?.copyWith(color: cs.onSurface),
+    ),
+    // 卡片：白底＋細邊線，浮在淡色背景上
+    cardTheme: CardThemeData(
+      elevation: 0,
+      color: cs.surfaceContainerLowest,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(Radii.lg),
+        side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6)),
+      ),
+      margin: EdgeInsets.zero,
+    ),
+    navigationBarTheme: NavigationBarThemeData(
+      backgroundColor: cs.surfaceContainerLowest,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      height: 68,
+      indicatorColor: cs.secondaryContainer,
+      labelTextStyle: WidgetStateProperty.resolveWith(
+        (states) => text.labelMedium?.copyWith(fontWeight: states.contains(WidgetState.selected) ? FontWeight.w700 : FontWeight.w500),
+      ),
+    ),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: cs.surfaceContainerLowest,
+      surfaceTintColor: Colors.transparent,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+    ),
+    tabBarTheme: TabBarThemeData(
+      labelStyle: text.titleSmall?.copyWith(color: cs.primary),
+      unselectedLabelStyle: text.titleSmall,
+      dividerColor: cs.outlineVariant.withValues(alpha: 0.6),
+    ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: cs.surfaceContainerHighest.withValues(alpha: 0.5),
+      fillColor: cs.surfaceContainerLow,
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(Radii.md), borderSide: BorderSide.none),
       enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(Radii.md), borderSide: BorderSide.none),
       focusedBorder: OutlineInputBorder(
@@ -90,17 +148,27 @@ ThemeData buildTheme() {
       contentPadding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.md),
     ),
     filledButtonTheme: FilledButtonThemeData(
-      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48), shape: shape),
+      style: FilledButton.styleFrom(
+        minimumSize: const Size.fromHeight(52),
+        shape: bigShape,
+        textStyle: text.labelLarge?.copyWith(fontWeight: FontWeight.w600),
+      ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
-      style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48), shape: shape),
+      style: OutlinedButton.styleFrom(
+        minimumSize: const Size(48, 48),
+        shape: bigShape,
+        side: BorderSide(color: cs.outlineVariant),
+      ),
     ),
-    textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(minimumSize: const Size(48, 48))),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(minimumSize: const Size(48, 48), shape: shape),
+    ),
     listTileTheme: const ListTileThemeData(
       contentPadding: EdgeInsets.symmetric(horizontal: Space.lg),
       minVerticalPadding: Space.md,
     ),
-    dialogTheme: DialogThemeData(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.lg))),
-    snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
+    dialogTheme: DialogThemeData(shape: bigShape, backgroundColor: cs.surfaceContainerLowest),
+    snackBarTheme: SnackBarThemeData(behavior: SnackBarBehavior.floating, shape: shape),
   );
 }

@@ -493,7 +493,9 @@ async fn duplicate_and_invalid_reports_are_rejected() {
     assert_eq!(raw(&t, "POST", &path, None, png(10, 10)).await.0, StatusCode::UNAUTHORIZED);
     let (_, v) = t.call("GET", "/api/tasks", Some(&amy), None).await;
     assert_eq!(v["tasks"].as_array().unwrap().len(), 1, "只有第一筆");
-    assert_eq!(v["items"], json!(["餐巾紙", "擦手紙", "酒精"]));
+    let names: Vec<&str> = v["items"].as_array().unwrap().iter().map(|i| i["name"].as_str().unwrap()).collect();
+    assert_eq!(names.len(), 3);
+    assert!(names.contains(&"酒精") && names.contains(&"餐巾紙") && names.contains(&"擦手紙"));
     // 被拒絕的照片不能殘留在磁碟上：第一筆通報的 2 個檔案而已
     assert_eq!(std::fs::read_dir(&t.state.config.media_dir).unwrap().count(), 2);
 }

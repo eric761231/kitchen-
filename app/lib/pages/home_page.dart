@@ -6,13 +6,14 @@ import '../api.dart';
 import '../chat/chat_store.dart';
 import '../push/push.dart';
 import '../push/push_controller.dart';
+import 'calendar_page.dart';
 import 'chat_page.dart';
 import 'fridge_page.dart';
 import 'me_page.dart';
 import 'report_page.dart';
 import 'todo_page.dart';
 
-/// 主畫面：上方分頁切換。未完成的分頁依計畫逐步加入。
+/// 主畫面：聊天是首頁；冰箱、耗材、行程、待辦收在左上角的漢堡選單。
 class HomePage extends StatefulWidget {
   const HomePage({super.key, required this.session});
   final Session session;
@@ -21,17 +22,26 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
+class _Dest {
+  const _Dest(this.icon, this.label);
+  final IconData icon;
+  final String label;
+}
+
 class _HomePageState extends State<HomePage> {
   late final _store = ChatStore(widget.session);
   late final _push = PushController(widget.session);
+  final _scaffold = GlobalKey<ScaffoldState>();
   int _index = 0;
 
-  static const _tabs = [
-    (icon: Icons.chat_bubble_outline, label: '聊天'),
-    (icon: Icons.checklist, label: '待辦'),
-    (icon: Icons.add_a_photo_outlined, label: '回報'),
-    (icon: Icons.kitchen_outlined, label: '冰箱'),
-    (icon: Icons.person_outline, label: '我的'),
+  // 順序＝IndexedStack 的順序
+  static const _dests = [
+    _Dest(Icons.chat_bubble_outline, '聊天'),
+    _Dest(Icons.kitchen_outlined, '冰箱'),
+    _Dest(Icons.inventory_2_outlined, '耗材'),
+    _Dest(Icons.calendar_month_outlined, '行程'),
+    _Dest(Icons.checklist, '待辦'),
+    _Dest(Icons.person_outline, '我的'),
   ];
 
   @override
@@ -42,7 +52,7 @@ class _HomePageState extends State<HomePage> {
     unawaited(_push.init());
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => listenOpenRoom((_) {
-        if (mounted) _select(0); // 目前只有一個對話，點通知就到聊天分頁
+        if (mounted) _select(0); // 目前只有一個對話，點通知就到聊天
       }),
     );
   }
@@ -59,48 +69,86 @@ class _HomePageState extends State<HomePage> {
     _store.setReading(index == 0);
   }
 
+  /// 各項目的徽章數字
+  List<int> _badges() {
+    final todo = _store.isHandler ? _store.openTasks.length : 0; // 只有採買人要處理通報
+    return [_store.group?.unread ?? 0, _store.fridgeAttention, 0, 0, todo, 0];
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: SafeArea(
-        child: Column(
-          children: [
-            // 分頁放上方，下方留給聊天輸入列
-            ListenableBuilder(
-              listenable: _store,
-              builder: (context, _) {
-                final unread = _store.group?.unread ?? 0;
-                // 待辦的徽章：只對採買人顯示，數字是需要他處理的通報數
-                final todo = _store.isHandler ? _store.openTasks.length : 0;
-                final badges = [unread, todo, 0, _store.fridgeAttention, 0];
-                return NavigationBar(
-                  selectedIndex: _index,
-                  onDestinationSelected: _select,
-                  destinations: [
-                    for (final (i, t) in _tabs.indexed)
-                      NavigationDestination(
-                        icon: Badge.count(count: badges[i], isLabelVisible: badges[i] > 0, child: Icon(t.icon)),
-                        label: t.label,
-                      ),
-                  ],
-                );
-              },
-            ),
-            Expanded(
-              child: IndexedStack(
-                index: _index,
-                children: [
-                  ChatView(store: _store, push: _push),
-                  TodoPage(store: _store),
-                  ReportPage(store: _store),
-                  FridgePage(store: _store),
-                  MePage(session: widget.session, push: _push),
-                ],
+    final theme = Theme.of(context);
+    return ListenableBuilder(
+      listenable: _store,
+      builder: (context, _) {
+        final badges = _badges();
+        // 漢堡上顯示選單內項目（不含聊天本身）的未處理總數
+        final menuTotal = [1, 2, 3, 4].fold<int>(0, (a, i) => a + badges[i]);
+        return Scaffold(
+          key: _scaffold,
+          appBar: AppBar(
+            leading: Tooltip(
+              message: '選單',
+              child: IconButton(
+                onPressed: () => _scaffold.currentState?.openDrawer(),
+                icon: Badge.count(count: menuTotal, isLabelVisible: menuTotal > 0, child: const Icon(Icons.menu)),
               ),
             ),
-          ],
-        ),
-      ),
+            title: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(_dests[_index].icon, size: 22, color: theme.colorScheme.onSurfaceVariant),
+                const SizedBox(width: 8),
+                Text(_dests[_index].label),
+              ],
+            ),
+            actions: [
+              if (_index != 0)
+                IconButton(
+                  tooltip: '回到聊天',
+                  onPressed: () => _select(0),
+                  icon: Badge.count(count: badges[0], isLabelVisible: badges[0] > 0, child: const Icon(Icons.chat_bubble_outline)),
+                ),
+              IconButton(
+                tooltip: '我的與設定',
+                isSelected: _index == 5,
+                onPressed: () => _select(5),
+                icon: const Icon(Icons.person_outline),
+                selectedIcon: const Icon(Icons.person),
+              ),
+              const SizedBox(width: 4),
+            ],
+          ),
+          drawer: NavigationDrawer(
+            selectedIndex: _index >= 1 && _index <= 4 ? _index - 1 : null,
+            onDestinationSelected: (i) {
+              _scaffold.currentState?.closeDrawer();
+              _select(i + 1);
+            },
+            children: [
+              const SizedBox(height: 16),
+              for (var i = 1; i <= 4; i++)
+                NavigationDrawerDestination(
+                  icon: Badge.count(count: badges[i], isLabelVisible: badges[i] > 0, child: Icon(_dests[i].icon)),
+                  label: Text(_dests[i].label),
+                ),
+            ],
+          ),
+          body: SafeArea(
+            child: IndexedStack(
+              index: _index,
+              children: [
+                ChatView(store: _store, push: _push),
+                FridgePage(store: _store),
+                ReportPage(store: _store),
+                CalendarPage(session: widget.session),
+                TodoPage(store: _store),
+                MePage(session: widget.session, push: _push),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

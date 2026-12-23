@@ -3,7 +3,7 @@
 mod common;
 
 use axum::http::StatusCode;
-use chrono::{Days, Local, NaiveDate, Timelike};
+use chrono::{Datelike, Days, Local, NaiveDate, Timelike};
 use common::{TestApp, setup};
 use kitchen_backend::{leaves, snacks};
 use serde_json::{Value, json};
@@ -178,107 +178,123 @@ async fn disabled_users_do_not_count_as_staff() {
     assert_eq!(day(&t, &amy, in_days(1)).await["present_am"], 2);
 }
 
-async fn snack(t: &TestApp, token: &str, date: NaiveDate, who: Option<&str>, note: &str) -> (StatusCode, Value) {
-    t.call("POST", "/api/snacks", Some(token), Some(json!({ "day": date, "assignee_id": who, "note": note }))).await
+async fn snack(t: &TestApp, token: &str, date: NaiveDate, item: &str) -> (StatusCode, Value) {
+    t.call("POST", "/api/snacks", Some(token), Some(json!({ "day": date, "item": item }))).await
 }
 
 async fn uid(t: &TestApp, token: &str) -> String {
     t.call("GET", "/api/me", Some(token), None).await.1["user"]["id"].as_str().unwrap().to_string()
 }
 
+fn is_weekend(d: NaiveDate) -> bool {
+    matches!(d.weekday(), chrono::Weekday::Sat | chrono::Weekday::Sun)
+}
+
 #[tokio::test]
-async fn snack_day_basics_permissions_and_one_per_day() {
+async fn snack_day_shows_who_provides_what_and_one_per_day() {
     let t = setup().await;
     let (amy, bob, boss) = team(&t).await;
     let d = in_days(2);
-    let (s, v) = snack(&t, &amy, d, None, "雞蛋糕").await;
-    assert_eq!((s, v["assignee_name"].as_str(), v["status"].as_str()), (StatusCode::OK, Some("amy 名稱"), Some("planned")), "{v}");
+    let (s, v) = snack(&t, &amy, d, " 雞蛋糕 ").await;
+    assert_eq!((s, v["provider_name"].as_str(), v["item"].as_str()), (StatusCode::OK, Some("amy 名稱"), Some("雞蛋糕")), "{v}");
     let id = v["id"].as_str().unwrap().to_string();
-    assert_eq!(snack(&t, &bob, d, None, "").await.0, StatusCode::CONFLICT, "同一天只能有一個點心日");
-    assert_eq!(snack(&t, &bob, in_days(0), None, &"長".repeat(61)).await.0, StatusCode::BAD_REQUEST);
-    assert_eq!(snack(&t, &bob, Local::now().date_naive() - Days::new(1), None, "").await.0, StatusCode::BAD_REQUEST);
-    assert_eq!(snack(&t, &bob, in_days(9), Some(&uuid::Uuid::new_v4().to_string()), "").await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(snack(&t, &bob, d, "鳳梨酥").await.0, StatusCode::CONFLICT, "同一天只能有一個點心日");
+    assert_eq!(snack(&t, &bob, in_days(3), "  ").await.0, StatusCode::BAD_REQUEST, "餐點名稱必填");
+    assert_eq!(snack(&t, &bob, in_days(3), &"長".repeat(41)).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(snack(&t, &bob, Local::now().date_naive() - Days::new(1), "鳳梨酥").await.0, StatusCode::BAD_REQUEST);
 
+    // 月曆上大家都看得到「誰提供什麼」
     let cal = day(&t, &bob, d).await;
-    assert_eq!((cal["snack"]["note"].as_str(), cal["snack"]["assignee_away"].as_bool()), (Some("雞蛋糕"), Some(false)));
+    assert_eq!((cal["snack"]["item"].as_str(), cal["snack"]["provider_name"].as_str()), (Some("雞蛋糕"), Some("amy 名稱")));
 
-    // 只有負責人（或管理者）能按「買好了」；只有相關的人能取消
-    let post = |tok: &str, action: &str| {
-        let (t, tok, id) = (&t, tok.to_string(), id.clone());
-        let action = action.to_string();
-        async move { t.call(if action == "cancel" { "DELETE" } else { "POST" }, &if action == "cancel" { format!("/api/snacks/{id}") } else { format!("/api/snacks/{id}/{action}") }, Some(&tok), None).await.0 }
-    };
-    assert_eq!(post(&bob, "bought").await, StatusCode::FORBIDDEN);
-    assert_eq!(post(&bob, "cancel").await, StatusCode::FORBIDDEN);
-    assert_eq!(post(&amy, "bought").await, StatusCode::OK);
-    assert_eq!(post(&amy, "bought").await, StatusCode::OK, "重複按視為成功");
-    let said: Vec<_> = messages(&t, &bob).await.into_iter().filter(|m| m.contains("買好")).collect();
-    assert_eq!(said, ["amy 名稱買好" .to_string() + &d.format("%-m/%-d").to_string() + "的點心了：雞蛋糕"], "通知所有人，且只有一則");
-    assert_eq!(post(&amy, "cancel").await, StatusCode::CONFLICT, "買好了不能取消");
-
-    // 取消後同一天可以重新安排；管理者可以取消別人的
-    let (_, v) = snack(&t, &bob, in_days(6), None, "").await;
-    let other = v["id"].as_str().unwrap();
-    assert_eq!(t.call("DELETE", &format!("/api/snacks/{other}"), Some(&boss), None).await.0, StatusCode::OK);
-    assert_eq!(snack(&t, &amy, in_days(6), None, "").await.0, StatusCode::OK);
+    // 只有提供者或管理者能取消；取消後同一天可以重新登記
+    assert_eq!(t.call("DELETE", &format!("/api/snacks/{id}"), Some(&bob), None).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(t.call("DELETE", &format!("/api/snacks/{id}"), Some(&amy), None).await.0, StatusCode::OK);
+    assert_eq!(snack(&t, &bob, d, "鳳梨酥").await.0, StatusCode::OK);
+    let other = snack(&t, &amy, in_days(9), "泡芙").await.1;
+    assert_eq!(t.call("DELETE", &format!("/api/snacks/{}", other["id"].as_str().unwrap()), Some(&boss), None).await.0, StatusCode::OK);
+    assert_eq!(t.call("GET", "/api/snacks/suggest", None, None).await.0, StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]
-async fn assigning_someone_else_tells_them_and_shows_when_they_are_away() {
+async fn suggestions_rank_the_days_with_the_most_people_at_work() {
     let t = setup().await;
-    let (amy, bob, _) = team(&t).await;
-    let d = in_days(3);
-    leave(&t, &bob, json!({ "start_on": d, "part": "full" })).await;
-    let bob_id = uid(&t, &bob).await;
-    let (s, v) = snack(&t, &amy, d, Some(&bob_id), "").await;
-    assert_eq!((s, v["assignee_name"].as_str()), (StatusCode::OK, Some("bob 名稱")), "{v}");
-    assert!(messages(&t, &amy).await.iter().any(|m| m.contains("amy 名稱安排你負責")));
-    assert_eq!(day(&t, &amy, d).await["snack"]["assignee_away"], true, "負責人那天整天休假要標示");
-}
-
-#[tokio::test]
-async fn snack_reminders_are_sent_once_per_stage_with_the_headcount() {
-    let t = setup().await;
-    let (amy, bob, _) = team(&t).await;
-    let tomorrow = in_days(1);
-    leave(&t, &bob, json!({ "start_on": tomorrow, "part": "am" })).await;
-    let (_, v) = snack(&t, &amy, tomorrow, None, "").await;
-    let id = v["id"].as_str().unwrap().to_string();
-
-    assert_eq!(snacks::sweep(&t.state, Local::now().with_hour(8).unwrap()).await.unwrap(), 0, "早上九點前不提醒");
-    assert_eq!(snacks::sweep(&t.state, ten_am()).await.unwrap(), 1);
-    for _ in 0..3 {
-        assert_eq!(snacks::sweep(&t.state, ten_am()).await.unwrap(), 0, "同一階段不重複");
+    let (amy, bob, boss) = team(&t).await;
+    // 接下來的平日：除了第 6 個平日，每個平日都有人休假
+    let weekdays: Vec<NaiveDate> = (1..40).map(in_days).filter(|d| !is_weekend(*d)).take(8).collect();
+    let best = weekdays[5];
+    for (i, d) in weekdays.iter().enumerate() {
+        if *d == best {
+            continue;
+        }
+        let who = if i % 2 == 0 { &amy } else { &bob };
+        assert_eq!(leave(&t, who, json!({ "start_on": d, "part": "full" })).await.0, StatusCode::OK);
     }
-    let said = messages(&t, &amy).await;
-    assert!(said.iter().any(|m| m == "amy 名稱，明天輪到你準備點心（預計在班 上午 2 人、下午 3 人）。買好後到月曆按「買好了」"), "{said:?}");
+    // 第一個平日再加半天假：人數更少
+    leave(&t, &boss, json!({ "start_on": weekdays[0], "part": "am" })).await;
 
-    // 隔天（當天）再提醒一次
-    let next_day = ten_am() + chrono::Duration::days(1);
-    assert_eq!(snacks::sweep(&t.state, next_day).await.unwrap(), 1);
-    assert_eq!(snacks::sweep(&t.state, next_day).await.unwrap(), 0);
-    assert!(messages(&t, &amy).await.iter().any(|m| m.starts_with("amy 名稱，今天是你的點心日")));
+    let (s, v) = t.call("GET", "/api/snacks/suggest", Some(&amy), None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["staff"], 3);
+    let list = v["suggestions"].as_array().unwrap();
+    let score = |x: &Value| x["present_am"].as_i64().unwrap() + x["present_pm"].as_i64().unwrap();
+    // 由多到少排序，同分日期近的在前
+    assert!(list.windows(2).all(|w| (score(&w[0]), w[1]["date"].as_str()) >= (score(&w[1]), w[0]["date"].as_str()) || score(&w[0]) > score(&w[1])), "排序");
+    assert_eq!(score(&list[0]), 6, "全員到齊的日子排最前面");
+    let pos = |d: NaiveDate| list.iter().position(|x| x["date"] == d.to_string().as_str());
+    // 有人休假的平日一定排在全員到齊的那天後面；半天假比全天假之外的更少人 → 更後面
+    let best_pos = pos(best).expect("在建議裡");
+    for d in weekdays.iter().filter(|d| **d != best) {
+        assert!(pos(*d).is_none_or(|p| p > best_pos), "{d} 有人休假，不該排在 {best} 前面");
+    }
+    assert!(list.iter().all(|x| !is_weekend(x["date"].as_str().unwrap().parse().unwrap())), "週末不排");
+    assert!(pos(weekdays[0]).is_none_or(|p| p > pos(weekdays[1]).unwrap_or(0)), "全天＋半天都休的那天人最少");
 
-    // 買好之後不再提醒；取消的也不提醒
-    t.call("POST", &format!("/api/snacks/{id}/bought"), Some(&amy), None).await;
-    sqlx::query("UPDATE snack_days SET notified_stage = NULL").execute(&t.db).await.unwrap();
-    assert_eq!(snacks::sweep(&t.state, next_day).await.unwrap(), 0);
+    // 已經有人提供點心的日子不再建議
+    assert_eq!(snack(&t, &amy, best, "雞蛋糕").await.0, StatusCode::OK);
+    let v = t.call("GET", "/api/snacks/suggest", Some(&amy), None).await.1;
+    assert!(v["suggestions"].as_array().unwrap().iter().all(|x| x["date"] != best.to_string().as_str()));
+    assert_eq!((v["scheduled"][0]["item"].as_str(), v["scheduled"][0]["provider_name"].as_str()), (Some("雞蛋糕"), Some("amy 名稱")));
+}
+
+#[tokio::test]
+async fn admin_can_enter_the_schedule_for_colleagues() {
+    let t = setup().await;
+    let (amy, bob, boss) = team(&t).await;
+    let amy_id = uid(&t, &amy).await;
+    let d = in_days(4);
+    let body = json!({ "start_on": d, "part": "full", "user_id": amy_id });
+    assert_eq!(t.call("POST", "/api/leaves", Some(&bob), Some(body.clone())).await.0, StatusCode::FORBIDDEN, "一般同事不能替別人登記");
+    assert_eq!(t.call("POST", "/api/leaves", Some(&boss), Some(body)).await.0, StatusCode::OK);
+    let cal = day(&t, &boss, d).await;
+    assert_eq!(cal["leaves"][0]["user_name"], "amy 名稱");
+    assert_eq!(cal["present_am"], 2);
+    let ghost = json!({ "start_on": d, "part": "full", "user_id": uuid::Uuid::new_v4() });
+    assert_eq!(t.call("POST", "/api/leaves", Some(&boss), Some(ghost)).await.0, StatusCode::BAD_REQUEST);
+    // 本人也能取消管理者替他登記的
+    let id = cal["leaves"][0]["leave_id"].as_str().unwrap().to_string();
+    assert_eq!(cancel(&t, &amy, &id, None).await.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn snack_is_announced_once_on_the_day() {
+    let t = setup().await;
+    let (amy, bob, _) = team(&t).await;
+    let today = Local::now().date_naive();
+    leave(&t, &bob, json!({ "start_on": today, "part": "am" })).await;
+    snack(&t, &amy, today, "雞蛋糕").await;
+    snack(&t, &amy, in_days(1), "泡芙").await;
+
+    assert_eq!(snacks::sweep(&t.state, Local::now().with_hour(8).unwrap()).await.unwrap(), 0, "早上九點前不公布");
+    assert_eq!(snacks::sweep(&t.state, ten_am()).await.unwrap(), 1, "只公布當天的");
+    assert_eq!(snacks::sweep(&t.state, ten_am()).await.unwrap(), 0, "不重複公布");
+    let said = messages(&t, &bob).await;
+    assert!(said.iter().any(|m| m == "今天有點心：雞蛋糕（amy 名稱提供）。今天在班 上午 2 人、下午 3 人"), "{said:?}");
+    assert!(!said.iter().any(|m| m.contains("泡芙")));
 }
 
 #[tokio::test]
 async fn internal_snack_sweep_needs_the_key() {
     let t = setup().await;
     assert_eq!(t.call("POST", "/internal/snacks/sweep", None, None).await.0, StatusCode::UNAUTHORIZED);
-}
-
-#[tokio::test]
-async fn members_list_is_for_logged_in_users_and_skips_disabled() {
-    let t = setup().await;
-    let (amy, ..) = team(&t).await;
-    assert_eq!(t.call("GET", "/api/members", None, None).await.0, StatusCode::UNAUTHORIZED);
-    sqlx::query("UPDATE users SET disabled_at = ?1 WHERE username = 'bob'").bind(chrono::Utc::now()).execute(&t.db).await.unwrap();
-    let (s, v) = t.call("GET", "/api/members", Some(&amy), None).await;
-    assert_eq!(s, StatusCode::OK);
-    let names: Vec<&str> = v["members"].as_array().unwrap().iter().map(|m| m["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["amy 名稱", "boss 名稱"]);
 }
