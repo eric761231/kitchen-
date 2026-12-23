@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Stop'
 
 $env:DATABASE_PATH = Join-Path $DataDir 'kitchen.db'
 $env:JWT_SECRET    = $JwtSecret
-$env:BIND_ADDR     = '127.0.0.1:8080'
+$env:BIND_ADDR     = '127.0.0.1:8081'
 $env:CORS_ORIGIN   = $CorsOrigin
 $env:RUST_LOG      = 'info'
 

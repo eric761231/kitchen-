@@ -34,7 +34,7 @@ impl Config {
         if jwt_secret.len() < 32 {
             bail!("JWT_SECRET 至少要 32 個字元");
         }
-        let bind_addr = std::env::var("BIND_ADDR").unwrap_or_else(|_| "127.0.0.1:8080".into());
+        let bind_addr = std::env::var("BIND_ADDR").unwrap_or_else(|_| "127.0.0.1:8081".into());
         let cors_origin = std::env::var("CORS_ORIGIN").ok().filter(|s| !s.is_empty());
         let web_dir = std::env::var("WEB_DIR").ok().filter(|s| !s.is_empty());
         let vapid_subject = std::env::var("VAPID_SUBJECT")

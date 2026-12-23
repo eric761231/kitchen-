@@ -1,11 +1,11 @@
 ﻿# 直接在目前的登入視窗啟動（不安裝排程）：由後端同時提供 App 網頁與 API，
-# 搭配已經開著、轉到 localhost:8080 的 ngrok，就能用手機測試。按 Ctrl+C 停止。
+# 搭配已經開著、轉到 localhost:8081 的 ngrok，就能用手機測試。按 Ctrl+C 停止。
 #
 #   powershell -ExecutionPolicy Bypass -File deploy\windows\run-local.ps1
 #   powershell -ExecutionPolicy Bypass -File deploy\windows\run-local.ps1 -CreateUser amy,小美,admin
 #
 # 資料放在 backend\data（不進版本控制）。角色：admin / buyer / member。
-param([string[]]$CreateUser)
+param([string[]]$CreateUser, [int]$Port = 8081)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -25,14 +25,14 @@ if (-not (Test-Path $secretFile)) {
 }
 $env:JWT_SECRET    = [IO.File]::ReadAllText($secretFile).Trim()
 $env:DATABASE_PATH = Join-Path $data 'kitchen.db'
-$env:BIND_ADDR     = '127.0.0.1:8080'
+$env:BIND_ADDR     = "127.0.0.1:$Port"
 $env:WEB_DIR       = $web
 
 # 對外網址由執行中的 ngrok 取得
 $url = $null
 try {
     $tunnels = (Invoke-RestMethod 'http://127.0.0.1:4040/api/tunnels' -TimeoutSec 3).tunnels
-    $url = $tunnels | Where-Object { $_.config.addr -match ':8080$' } | Select-Object -First 1 -ExpandProperty public_url
+    $url = $tunnels | Where-Object { $_.config.addr -match ":$Port`$" } | Select-Object -First 1 -ExpandProperty public_url
 } catch { }
 if ($url) { $env:VAPID_SUBJECT = $url } # 推播服務用來識別發送者
 
@@ -42,6 +42,6 @@ if ($CreateUser) {
     & $exe create-user $CreateUser[0] $CreateUser[1] $CreateUser[2]
     exit $LASTEXITCODE
 }
-if ($url) { Write-Host "手機請開：$url" } else { Write-Warning '沒有偵測到轉到 8080 的 ngrok，目前只能在本機開 http://127.0.0.1:8080' }
+if ($url) { Write-Host "手機請開：$url" } else { Write-Warning "沒有偵測到轉到 $Port 的 ngrok，目前只能在本機開 http://127.0.0.1:$Port；請把 ngrok 轉送目標改成 localhost:$Port" }
 & $exe
 exit $LASTEXITCODE

@@ -19,7 +19,7 @@
 ```sh
 cd backend
 set JWT_SECRET=至少32字元的隨機字串
-cargo run                                   # 啟動伺服器（預設 127.0.0.1:8080，自動套用資料庫遷移）
+cargo run                                   # 啟動伺服器（預設 127.0.0.1:8081，自動套用資料庫遷移）
 cargo run -- create-user boss 老闆 admin A001  # 建立帳號，印出邀請碼（員工編號可省略）
 cargo test                                  # 單元測試＋整合測試（暫存 SQLite，不影響正式資料）
 ```
@@ -28,7 +28,7 @@ App：
 
 ```sh
 cd app
-flutter run -d chrome --dart-define=API_BASE=http://localhost:8080
+flutter run -d chrome --dart-define=API_BASE=http://localhost:8081
 flutter build web                           # 輸出到 app/build/web，由 Caddy 提供
 ```
 
@@ -36,7 +36,7 @@ flutter build web                           # 輸出到 app/build/web，由 Cadd
 
 ### 用手機測試（搭配已開著的 ngrok）
 
-ngrok 已轉到 `localhost:8080` 時，後端可以同時提供 App 網頁，不必先部署 Cloudflare Pages：
+ngrok 已轉到 `localhost:8081` 時，後端可以同時提供 App 網頁，不必先部署 Cloudflare Pages：
 
 ```sh
 cd backend && cargo build --release
