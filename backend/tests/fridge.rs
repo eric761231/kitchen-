@@ -314,3 +314,32 @@ async fn card_follows_the_item_and_internal_sweep_works() {
     let messages = chat(&t, &amy).await;
     assert_eq!(cards(&messages)[0]["fridge_item"]["status"], "taken", "卡片要反映物品現在的狀態");
 }
+
+#[tokio::test]
+async fn archive_lists_taken_and_discarded_items_newest_first() {
+    let t = setup().await;
+    let (amy, _) = t.onboard("amy", "member").await;
+    let (bob, _) = t.onboard("bob", "member").await;
+    let archive = |token: String| {
+        let t = &t;
+        async move { t.call("GET", "/api/fridge/archive", Some(&token), None).await }
+    };
+    let (s, v) = archive(amy.clone()).await;
+    assert_eq!((s, v["items"].as_array().unwrap().len()), (StatusCode::OK, 0));
+
+    let yogurt = register(&t, &amy, "優格", in_days(2)).await;
+    let milk = register(&t, &amy, "牛奶", in_days(5)).await;
+    register(&t, &amy, "起司", in_days(9)).await; // 還在冰箱：不在歸檔
+    act(&t, &amy, &yogurt, "take", None).await;
+    sqlx::query("UPDATE fridge_items SET ended_at = ?1 WHERE name = '優格'").bind(chrono::Utc::now() - chrono::Duration::hours(1)).execute(&t.db).await.unwrap();
+    sqlx::query("UPDATE fridge_items SET expire_on = ?1 WHERE name = '牛奶'").bind(in_days(-1)).execute(&t.db).await.unwrap();
+    assert_eq!(act(&t, &bob, &milk, "discard", None).await.0, StatusCode::OK);
+
+    // 所有同事都看得到；最近處理的在前，並帶有處理的人
+    let (_, v) = archive(bob).await;
+    let items = v["items"].as_array().unwrap();
+    let got: Vec<(&str, &str)> = items.iter().map(|i| (i["name"].as_str().unwrap(), i["status"].as_str().unwrap())).collect();
+    assert_eq!(got, [("牛奶", "discarded"), ("優格", "taken")]);
+    assert_eq!(items[0]["ended_by_name"], "bob 名稱");
+    assert_eq!(t.call("GET", "/api/fridge/archive", None, None).await.0, StatusCode::UNAUTHORIZED);
+}

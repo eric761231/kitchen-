@@ -36,6 +36,7 @@ const UNDO_WINDOW: Duration = Duration::minutes(2);
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/fridge", get(list))
+        .route("/api/fridge/archive", get(archive))
         .route("/api/fridge/draft", post(create_draft).layer(DefaultBodyLimit::max(media::MAX_UPLOAD_BYTES)))
         .route("/api/fridge/{id}", put(update).delete(cancel))
         .route("/api/fridge/{id}/take", post(take))
@@ -133,6 +134,14 @@ async fn list(State(state): State<AppState>, user: AuthUser) -> AppResult<Json<V
     .await?;
     let items: Vec<FridgeView> = items.into_iter().map(FridgeView::finish).collect();
     Ok(Json(json!({ "items": items, "today": today(), "ocr": state.config.ocr.available() })))
+}
+
+/// 歸檔：已經拿走或丟掉的物品，最近處理的在前（最多 200 筆）
+async fn archive(State(state): State<AppState>, _user: AuthUser) -> AppResult<Json<Value>> {
+    let items: Vec<FridgeView> = sqlx::query_as(sqlx::AssertSqlSafe(format!("{SELECT_ITEM} WHERE f.status IN ('taken', 'discarded') ORDER BY f.ended_at DESC, f.updated_at DESC LIMIT 200")))
+        .fetch_all(&state.db)
+        .await?;
+    Ok(Json(json!({ "items": items })))
 }
 
 #[derive(Deserialize)]

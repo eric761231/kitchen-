@@ -339,6 +339,23 @@ class ChatStore extends ChangeNotifier with WidgetsBindingObserver {
     _changed();
   }
 
+  /// 已拿走／丟掉的物品（歸檔），進歸檔頁時載入
+  List<FridgeItem> fridgeArchive = const [];
+  bool archiveLoaded = false;
+  String? archiveError;
+
+  Future<void> loadArchive() async {
+    try {
+      final res = await _session.send('GET', '/api/fridge/archive') as Map<String, dynamic>;
+      fridgeArchive = [for (final j in res['items'] as List<dynamic>) FridgeItem.fromJson(j as Map<String, dynamic>)];
+      archiveError = null;
+      archiveLoaded = true;
+    } catch (e) {
+      archiveError = describeError(e);
+    }
+    _changed();
+  }
+
   Future<void> loadFridge() async {
     try {
       final res = await _session.send('GET', '/api/fridge') as Map<String, dynamic>;
