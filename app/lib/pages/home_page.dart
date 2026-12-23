@@ -9,7 +9,7 @@ import '../push/push_controller.dart';
 import 'calendar_page.dart';
 import 'chat_page.dart';
 import 'fridge_page.dart';
-import 'me_page.dart';
+import 'settings_page.dart';
 import 'report_page.dart';
 import 'todo_page.dart';
 
@@ -41,7 +41,7 @@ class _HomePageState extends State<HomePage> {
     _Dest(Icons.inventory_2_outlined, '耗材'),
     _Dest(Icons.calendar_month_outlined, '行程'),
     _Dest(Icons.checklist, '待辦'),
-    _Dest(Icons.person_outline, '我的'),
+    _Dest(Icons.settings_outlined, '設定'),
   ];
 
   @override
@@ -110,11 +110,11 @@ class _HomePageState extends State<HomePage> {
                   icon: Badge.count(count: badges[0], isLabelVisible: badges[0] > 0, child: const Icon(Icons.chat_bubble_outline)),
                 ),
               IconButton(
-                tooltip: '我的與設定',
+                tooltip: '設定',
                 isSelected: _index == 5,
                 onPressed: () => _select(5),
-                icon: const Icon(Icons.person_outline),
-                selectedIcon: const Icon(Icons.person),
+                icon: const Icon(Icons.settings_outlined),
+                selectedIcon: const Icon(Icons.settings),
               ),
               const SizedBox(width: 4),
             ],
@@ -143,7 +143,7 @@ class _HomePageState extends State<HomePage> {
                 ReportPage(store: _store),
                 CalendarPage(session: widget.session),
                 TodoPage(store: _store),
-                MePage(session: widget.session, push: _push),
+                SettingsPage(session: widget.session, push: _push),
               ],
             ),
           ),

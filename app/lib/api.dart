@@ -23,12 +23,16 @@ class ApiException implements Exception {
 }
 
 class User {
-  User({required this.id, required this.username, required this.displayName, required this.role});
-  factory User.fromJson(Map<String, dynamic> j) => User(id: j['id'], username: j['username'], displayName: j['display_name'], role: j['role']);
+  User({required this.id, required this.username, required this.displayName, required this.role, this.employeeNo});
+  factory User.fromJson(Map<String, dynamic> j) =>
+      User(id: j['id'], username: j['username'], displayName: j['display_name'], role: j['role'], employeeNo: j['employee_no'] as String?);
   final String id;
   final String username;
   final String displayName;
   final String role;
+
+  /// 員工編號；沒設定時紀錄表顯示帳號
+  final String? employeeNo;
   bool get isAdmin => role == 'admin';
 }
 
@@ -76,6 +80,17 @@ class Session extends ChangeNotifier {
 
   Future<void> login({required String username, required String password, required String deviceName}) =>
       _auth('/api/auth/login', {'username': username, 'password': password, 'device_name': deviceName, 'platform': currentPlatform()});
+
+  /// 修改自己的顯示名稱與員工編號（員工編號留空代表清除）
+  Future<void> updateProfile({required String displayName, required String employeeNo}) async {
+    final res = await send('POST', '/api/me/profile', body: {'display_name': displayName, 'employee_no': employeeNo}) as Map<String, dynamic>;
+    user = User.fromJson(res['user'] as Map<String, dynamic>);
+    notifyListeners();
+  }
+
+  /// 修改自己的密碼；成功後其他裝置會被登出
+  Future<void> changePassword({required String oldPassword, required String newPassword}) =>
+      send('POST', '/api/me/password', body: {'old_password': oldPassword, 'new_password': newPassword});
 
   Future<void> logout() async {
     try {

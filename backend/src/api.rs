@@ -25,6 +25,8 @@ pub fn router() -> Router<AppState> {
         .route("/api/auth/refresh", post(refresh))
         .route("/api/auth/logout", post(logout))
         .route("/api/me", get(me))
+        .route("/api/me/profile", post(update_profile))
+        .route("/api/me/password", post(change_password))
         .route("/api/admin/users", get(list_users).post(create_user_route))
         .route("/api/admin/users/{id}/password", post(reset_password))
         .route("/api/admin/users/{id}/disable", post(disable_user))
@@ -76,6 +78,7 @@ pub struct UserView {
     pub username: String,
     pub display_name: String,
     pub role: String,
+    pub employee_no: Option<String>,
 }
 
 fn validate_password(pw: &str) -> AppResult<()> {
@@ -125,15 +128,24 @@ async fn login(State(state): State<AppState>, headers: HeaderMap, Json(req): Jso
     state.limiter.check(&format!("login-user:{username}"))?;
     let (device_name, platform) = validate_device(&req.device)?;
 
-    let row: Option<(Uuid, String, String, String, Option<String>)> = sqlx::query_as(
-        "SELECT id, username, display_name, role, password_hash FROM users
+    #[derive(sqlx::FromRow)]
+    struct LoginRow {
+        id: Uuid,
+        username: String,
+        display_name: String,
+        role: String,
+        password_hash: Option<String>,
+        employee_no: Option<String>,
+    }
+    let row: Option<LoginRow> = sqlx::query_as(
+        "SELECT id, username, display_name, role, password_hash, employee_no FROM users
          WHERE username = ?1 AND disabled_at IS NULL",
     )
     .bind(&username)
     .fetch_optional(&state.db)
     .await?;
     let wrong = || AppError::BadRequest("帳號或密碼錯誤".into());
-    let Some((id, username, display_name, role, Some(hash))) = row else {
+    let Some(LoginRow { id, username, display_name, role, password_hash: Some(hash), employee_no }) = row else {
         return Err(wrong());
     };
     if !auth::verify_password(&req.password, &hash) {
@@ -141,7 +153,7 @@ async fn login(State(state): State<AppState>, headers: HeaderMap, Json(req): Jso
     }
 
     let mut tx = state.db.begin().await?;
-    let user = UserView { id, username, display_name, role };
+    let user = UserView { id, username, display_name, role, employee_no };
     let resp = create_device_and_tokens(&mut tx, &state, user, &device_name, &platform).await?;
     tx.commit().await?;
     Ok(Json(resp))
@@ -186,7 +198,7 @@ async fn refresh(State(state): State<AppState>, Json(req): Json<RefreshReq>) -> 
     }
 
     let user: Option<UserView> = sqlx::query_as(
-        "SELECT u.id, u.username, u.display_name, u.role FROM devices d JOIN users u ON u.id = d.user_id
+        "SELECT u.id, u.username, u.display_name, u.role, u.employee_no FROM devices d JOIN users u ON u.id = d.user_id
          WHERE d.id = ?1 AND u.disabled_at IS NULL",
     )
     .bind(device_id)
@@ -218,11 +230,63 @@ struct MeResp {
 }
 
 async fn me(State(state): State<AppState>, user: AuthUser) -> AppResult<Json<MeResp>> {
-    let u: UserView = sqlx::query_as("SELECT id, username, display_name, role FROM users WHERE id = ?1")
+    let u: UserView = sqlx::query_as("SELECT id, username, display_name, role, employee_no FROM users WHERE id = ?1")
         .bind(user.user_id)
         .fetch_one(&state.db)
         .await?;
     Ok(Json(MeResp { user: u, device_id: user.device_id }))
+}
+
+#[derive(Deserialize)]
+struct ProfileReq {
+    display_name: String,
+    #[serde(default)]
+    employee_no: Option<String>,
+}
+
+/// 本人修改顯示名稱與員工編號（員工編號留空代表清除，紀錄表改顯示帳號）
+async fn update_profile(State(state): State<AppState>, user: AuthUser, Json(req): Json<ProfileReq>) -> AppResult<Json<MeResp>> {
+    let display_name = req.display_name.trim();
+    if display_name.is_empty() || display_name.chars().count() > 50 {
+        return Err(AppError::BadRequest("顯示名稱需為 1～50 字".into()));
+    }
+    let employee_no = req.employee_no.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    if employee_no.is_some_and(|n| n.chars().count() > 20) {
+        return Err(AppError::BadRequest("員工編號最多 20 字".into()));
+    }
+    sqlx::query("UPDATE users SET display_name = ?2, employee_no = ?3 WHERE id = ?1").bind(user.user_id).bind(display_name).bind(employee_no).execute(&state.db).await?;
+    me(State(state), user).await
+}
+
+#[derive(Deserialize)]
+struct ChangePasswordReq {
+    old_password: String,
+    new_password: String,
+}
+
+/// 本人改密碼：要先輸入舊密碼；改完後其他裝置會被登出，這台維持登入
+async fn change_password(State(state): State<AppState>, headers: HeaderMap, user: AuthUser, Json(req): Json<ChangePasswordReq>) -> AppResult<Json<serde_json::Value>> {
+    state.limiter.check(&format!("password:{}", user.user_id))?;
+    state.limiter.check(&format!("password-ip:{}", auth::client_ip(&headers)))?;
+    validate_password(&req.new_password)?;
+    let (hash,): (Option<String>,) = sqlx::query_as("SELECT password_hash FROM users WHERE id = ?1").bind(user.user_id).fetch_one(&state.db).await?;
+    if !hash.is_some_and(|h| auth::verify_password(&req.old_password, &h)) {
+        return Err(AppError::BadRequest("舊密碼不正確".into()));
+    }
+    let new_hash = auth::hash_password(&req.new_password)?;
+    let mut tx = state.db.begin().await?;
+    sqlx::query("UPDATE users SET password_hash = ?2 WHERE id = ?1").bind(user.user_id).bind(new_hash).execute(&mut *tx).await?;
+    let others: Vec<(Uuid,)> = sqlx::query_as("UPDATE devices SET revoked_at = ?3, push_subscription = NULL WHERE user_id = ?1 AND id <> ?2 AND revoked_at IS NULL RETURNING id")
+        .bind(user.user_id)
+        .bind(user.device_id)
+        .bind(Utc::now())
+        .fetch_all(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    for (id,) in others {
+        state.chat.kick_device(id);
+    }
+    Ok(ok())
 }
 
 // ---------- 管理者 ----------

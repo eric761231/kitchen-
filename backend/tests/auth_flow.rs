@@ -227,3 +227,42 @@ async fn backup_creates_readable_copy_and_prunes() {
     let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM users WHERE username = 'amy'").fetch_one(&copy).await.unwrap();
     assert_eq!(n, 1);
 }
+
+#[tokio::test]
+async fn user_edits_own_profile() {
+    let t = setup().await;
+    let (amy, _) = t.onboard("amy", "member").await;
+    let (s, v) = t.call("POST", "/api/me/profile", Some(&amy), Some(json!({ "display_name": "  小美  ", "employee_no": " A012 " }))).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!((v["user"]["display_name"].as_str(), v["user"]["employee_no"].as_str()), (Some("小美"), Some("A012")));
+    // 之後的登入與 /api/me 都是新資料
+    let (_, v) = t.login("amy", "password123").await;
+    assert_eq!((v["user"]["display_name"].as_str(), v["user"]["employee_no"].as_str()), (Some("小美"), Some("A012")));
+    // 員工編號留空 = 清除；名稱不能空白或過長
+    let (_, v) = t.call("POST", "/api/me/profile", Some(&amy), Some(json!({ "display_name": "小美", "employee_no": "" }))).await;
+    assert!(v["user"]["employee_no"].is_null());
+    assert_eq!(t.call("POST", "/api/me/profile", Some(&amy), Some(json!({ "display_name": "   " }))).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(t.call("POST", "/api/me/profile", Some(&amy), Some(json!({ "display_name": "x".repeat(51) }))).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(t.call("POST", "/api/me/profile", None, Some(json!({ "display_name": "x" }))).await.0, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn user_changes_own_password() {
+    let t = setup().await;
+    let (phone, _) = t.onboard("amy", "member").await;
+    let (_, v) = t.login("amy", "password123").await;
+    let laptop = v["access_token"].as_str().unwrap().to_string();
+
+    let body = |old: &str, new: &str| Some(json!({ "old_password": old, "new_password": new }));
+    let (s, v) = t.call("POST", "/api/me/password", Some(&phone), body("wrong-old-pass", "newpassword1")).await;
+    assert_eq!((s, v["message"].as_str()), (StatusCode::BAD_REQUEST, Some("舊密碼不正確")));
+    assert_eq!(t.call("POST", "/api/me/password", Some(&phone), body("password123", "short")).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(t.login("amy", "password123").await.0, StatusCode::OK, "失敗不改密碼");
+
+    assert_eq!(t.call("POST", "/api/me/password", Some(&phone), body("password123", "newpassword1")).await.0, StatusCode::OK);
+    // 這台維持登入，其他裝置被登出
+    assert_eq!(t.call("GET", "/api/me", Some(&phone), None).await.0, StatusCode::OK);
+    assert_eq!(t.call("GET", "/api/me", Some(&laptop), None).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(t.login("amy", "password123").await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(t.login("amy", "newpassword1").await.0, StatusCode::OK);
+}
