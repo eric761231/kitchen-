@@ -1,0 +1,52 @@
+# 辦公室廚房：整套服務（Docker 版，備用）
+# 目前計畫是直接在 Windows 上執行（見 README「部署」）；之後要搬到有 Docker 的主機時用這份。
+# 用法：cp .env.example .env（填好後）→ docker compose up -d --build
+# 對外只透過 cloudflared（Cloudflare Tunnel），主機不用開任何防火牆埠。
+
+services:
+  backend:
+    build: ../backend
+    restart: unless-stopped
+    environment:
+      DATABASE_PATH: /data/kitchen.db
+      JWT_SECRET: ${JWT_SECRET:?請在 .env 設定}
+      BIND_ADDR: 0.0.0.0:8080
+      RUST_LOG: info
+    volumes:
+      - backend-data:/data
+
+  # 預設使用內建 SQLite；只綁主機本機，管理頁用 SSH 通道開：ssh -L 5678:localhost:5678 <主機>
+  n8n:
+    image: docker.n8n.io/n8nio/n8n
+    restart: unless-stopped
+    environment:
+      GENERIC_TIMEZONE: Asia/Taipei
+      TZ: Asia/Taipei
+      N8N_SECURE_COOKIE: "false"
+    ports:
+      - "127.0.0.1:5678:5678"
+    volumes:
+      - n8n-data:/home/node/.n8n
+
+  # 提供 PWA 靜態檔，並把 /api 轉給後端（同源，不用處理 CORS）
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../app/build/web:/srv/app:ro
+    depends_on:
+      - backend
+
+  cloudflared:
+    image: cloudflare/cloudflared
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?請在 .env 設定}
+    depends_on:
+      - caddy
+
+volumes:
+  backend-data:
+  n8n-data:

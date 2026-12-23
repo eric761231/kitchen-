@@ -1,0 +1,6 @@
+backend/target/
+deploy/.env
+app/build/
+app/.dart_tool/
+backend/data/
+flutter_*.log

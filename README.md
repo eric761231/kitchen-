@@ -1,0 +1,64 @@
+# 辦公室廚房管理系統
+
+自製 PWA（Flutter 網頁版）＋ Rust 後端 ＋ n8n ＋ SQLite，架在這台 Windows 電腦上。計畫與進度見 [PLAN.md](PLAN.md)。
+
+## 目錄
+
+| 路徑 | 內容 |
+|---|---|
+| `backend/` | Rust 後端（axum + sqlx + SQLite）。資料庫遷移在 `backend/migrations/`，整合測試在 `backend/tests/` |
+| `app/` | Flutter App，主要以網頁版（PWA）發布 |
+| `deploy/` | Caddy 設定、環境變數範本、Docker Compose（備用） |
+| `legacy-line/` | 舊版 LINE Bot 計畫 |
+| `Code.gs`、`appsscript.json` | 舊版 Apps Script 程式，保留供耗材流程邏輯參考 |
+
+## 本機開發
+
+後端使用 SQLite，不需另外安裝資料庫。資料檔預設在 `backend/data/kitchen.db`（可用 `DATABASE_PATH` 改位置），第一次啟動時自動建立。
+
+```sh
+cd backend
+set JWT_SECRET=至少32字元的隨機字串
+cargo run                                   # 啟動伺服器（預設 127.0.0.1:8080，自動套用資料庫遷移）
+cargo run -- create-user boss 老闆 admin     # 建立帳號，印出邀請碼
+cargo test                                  # 單元測試＋整合測試（暫存 SQLite，不影響正式資料）
+```
+
+App：
+
+```sh
+cd app
+flutter run -d chrome --dart-define=API_BASE=http://localhost:8080
+flutter build web                           # 輸出到 app/build/web，由 Caddy 提供
+```
+
+本機開發時 App 和後端不同源，後端要設 `CORS_ORIGIN`（例如 `http://localhost:5000`），並用 `flutter run -d chrome --web-port 5000 ...` 固定埠號。正式環境由 Caddy 同源提供，不要設定 CORS_ORIGIN。
+
+## 部署（這台 Windows 電腦）
+
+架構：前端放 **Cloudflare Pages**（免費 `xxx.pages.dev` 網址）；後端在這台電腦，經 **ngrok 免費固定網域**對外。兩者不同網址，後端以 `CORS_ORIGIN` 允許前端網址；App 每個請求帶 `ngrok-skip-browser-warning` 標頭，避開 ngrok 免費方案的瀏覽器警告頁。
+
+### 你需要先準備（帳號都免費）
+
+1. **ngrok**：註冊後在後台取得 Authtoken，並在 Domains 領取一個免費固定網域（例如 `xxx.ngrok-free.app`）。ngrok 程式已放在 `%LOCALAPPDATA%\Programs\ngrok\`。
+2. **Cloudflare**：註冊帳號，用於 Pages。
+
+### 安裝步驟
+
+1. 前端編譯，指向後端網址：`cd app`，`flutter build web --dart-define=API_BASE=https://<ngrok 網域>`
+2. 上傳到 Cloudflare Pages：`npx wrangler login`，再 `npx wrangler pages deploy build/web --project-name kitchen`。第一次上傳後會得到 `https://kitchen-xxx.pages.dev`。
+3. 用系統管理員身分開 PowerShell，執行 `deploy\windows\install-tasks.ps1`：第一次會在 `D:\KitchenData\settings.ps1` 建立設定檔，填好 `CorsOrigin`（Pages 網址）與 `NgrokDomain` 後，再執行 `install-tasks.ps1 -NgrokAuthtoken <authtoken>`。
+   - 會建立排程工作：`KitchenBackend`、`KitchenNgrok`（開機自動啟動、當掉 1 分鐘後重啟），以及 `KitchenBackup`（每天 03:00 備份，保留 30 份）。
+4. 建立第一個管理者：`deploy\windows\create-user.ps1 <帳號> <名稱> admin`，用印出的邀請碼在 App 選「首次啟用」。
+
+### 注意
+
+- 電腦要關閉睡眠（設定 → 系統 → 電源），否則 App 會連不上。
+- 資料、備份、記錄檔都在 `D:\KitchenData`（只有系統管理員能讀）。備份用 `kitchen-backend backup <資料夾>`，不可以直接複製正在使用中的 `.db` 檔。
+- ngrok 免費方案有流量上限（以 ngrok 官網為準），文字訊息影響不大；照片影片上線後要留意用量。
+- `deploy/docker-compose.yml` 與 `Caddyfile` 是之後搬到有 Docker 的主機時用的備用設定。
+
+## 同事安裝（PWA）
+
+- **iPhone：** 用 Safari 開網址 → 分享 →「加入主畫面」。推播需要 iOS 16.4 以上，而且必須從主畫面圖示開啟。
+- **Android：** 用 Chrome 開網址 → 選單 →「安裝應用程式」或「加入主畫面」。

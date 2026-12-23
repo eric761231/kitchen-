@@ -1,0 +1,69 @@
+use anyhow::Context;
+use kitchen_backend::{AppState, api, config, open_db};
+use tower_http::trace::TraceLayer;
+use tracing_subscriber::EnvFilter;
+
+const USAGE: &str = "用法：
+  kitchen-backend                                      啟動伺服器
+  kitchen-backend create-user <帳號> <顯示名稱> <角色>  建立帳號並印出邀請碼（角色：admin / buyer / member）
+  kitchen-backend backup <資料夾>                       線上備份資料庫，保留最新 30 份";
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,tower_http=info".into()))
+        .init();
+
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let config = config::Config::from_env()?;
+    let db = open_db(&config.database_path).await?;
+
+    match args.first().map(String::as_str) {
+        None | Some("serve") => serve(AppState::new(db, config)).await,
+        Some("create-user") if args.len() == 4 => {
+            let req = api::CreateUserReq { username: args[1].clone(), display_name: args[2].clone(), role: args[3].clone() };
+            match api::create_user_with_invite(&db, &req).await {
+                Ok(inv) => {
+                    println!("已建立帳號 {}，邀請碼：{}（{} 前有效）", req.username, inv.invite_code, inv.expires_at.format("%Y-%m-%d %H:%M UTC"));
+                    Ok(())
+                }
+                Err(e) => anyhow::bail!("建立失敗：{e}"),
+            }
+        }
+        Some("backup") if args.len() == 2 => {
+            let file = kitchen_backend::backup(&db, std::path::Path::new(&args[1]), 30).await?;
+            println!("已備份到 {}", file.display());
+            Ok(())
+        }
+        _ => {
+            eprintln!("{USAGE}");
+            std::process::exit(2);
+        }
+    }
+}
+
+async fn serve(state: AppState) -> anyhow::Result<()> {
+    let bind = state.config.bind_addr.clone();
+    let cors = state.config.cors_origin.clone();
+    let mut app = kitchen_backend::app(state).layer(TraceLayer::new_for_http());
+    if let Some(origin) = cors {
+        use axum::http::{HeaderName, HeaderValue, Method, header};
+        let layer = tower_http::cors::CorsLayer::new()
+            .allow_origin(origin.parse::<HeaderValue>().context("CORS_ORIGIN 格式錯誤")?)
+            .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
+            .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE, HeaderName::from_static("ngrok-skip-browser-warning")]);
+        app = app.layer(layer);
+        tracing::warn!("CORS enabled for {origin} (development only)");
+    }
+    let listener = tokio::net::TcpListener::bind(&bind).await.with_context(|| format!("無法綁定 {bind}"))?;
+    tracing::info!("listening on {bind}");
+    axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown_signal())
+        .await?;
+    Ok(())
+}
+
+async fn shutdown_signal() {
+    let _ = tokio::signal::ctrl_c().await;
+    tracing::info!("shutting down");
+}

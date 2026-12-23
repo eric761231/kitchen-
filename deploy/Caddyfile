@@ -1,0 +1,28 @@
+# TLS 由 Cloudflare 處理，Tunnel 進來的是內網 HTTP
+:80 {
+	encode zstd gzip
+
+	handle /api/* {
+		reverse_proxy backend:8080
+	}
+
+	# 內部 API 不經外網
+	handle /internal/* {
+		respond 404
+	}
+
+	handle {
+		root * /srv/app
+		# Service Worker 與入口頁不快取，確保同事拿到新版
+		@nocache path / /index.html /flutter_service_worker.js /manifest.json /version.json
+		header @nocache Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy same-origin
+		-Server
+	}
+}
