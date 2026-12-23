@@ -4,6 +4,7 @@ import '../api.dart';
 import '../chat/chat_store.dart';
 import '../push/push_controller.dart';
 import '../theme.dart';
+import 'calendar_page.dart';
 import 'widgets.dart';
 
 class MePage extends StatelessWidget {
@@ -39,6 +40,13 @@ class MePage extends StatelessWidget {
                 subtitle: Text('${u.username}・${_roleNames[u.role] ?? u.role}'),
               ),
               const SizedBox(height: Space.lg),
+              ListTile(
+                leading: const Icon(Icons.calendar_month_outlined),
+                title: const Text('月曆'),
+                subtitle: const Text('休假、在班人數、點心日'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => CalendarPage(session: session))),
+              ),
               SwitchListTile(
                 secondary: const Icon(Icons.notifications_outlined),
                 title: const Text('通知'),

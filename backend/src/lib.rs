@@ -5,9 +5,11 @@ pub mod config;
 pub mod error;
 pub mod fridge;
 pub mod internal;
+pub mod leaves;
 pub mod media;
 pub mod ocr;
 pub mod push;
+pub mod snacks;
 pub mod supplies;
 
 use std::{path::Path, str::FromStr, sync::Arc, time::Duration};
@@ -83,7 +85,7 @@ pub async fn backup(db: &Db, media: &Path, dir: &Path, keep: usize) -> anyhow::R
 
 pub fn app(state: AppState) -> Router {
     let web_dir = state.config.web_dir.clone();
-    let router = api::router().merge(chat::router()).merge(supplies::router()).merge(fridge::router()).merge(internal::router()).with_state(state);
+    let router = api::router().merge(chat::router()).merge(supplies::router()).merge(fridge::router()).merge(leaves::router()).merge(snacks::router()).merge(internal::router()).with_state(state);
     match web_dir {
         // 同源提供 PWA：不必另外部署前端，用一個網址就能測試
         Some(dir) => router
@@ -99,4 +101,21 @@ fn web_files(dir: &str) -> Router {
     Router::new()
         .fallback_service(tower_http::services::ServeDir::new(dir))
         .layer(tower_http::set_header::SetResponseHeaderLayer::overriding(CACHE_CONTROL, HeaderValue::from_static("no-cache")))
+}
+
+/// 背景排程：每 10 分鐘檢查一次冰箱到期與點心提醒。伺服器重開機後會補發，不會漏。
+pub fn spawn_scheduler(state: AppState) {
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(Duration::from_secs(600));
+        loop {
+            tick.tick().await;
+            let now = chrono::Local::now();
+            if let Err(e) = fridge::sweep(&state, now).await {
+                tracing::error!("fridge sweep failed: {e}");
+            }
+            if let Err(e) = snacks::sweep(&state, now).await {
+                tracing::error!("snack sweep failed: {e}");
+            }
+        }
+    });
 }

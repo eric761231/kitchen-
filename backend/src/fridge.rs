@@ -440,16 +440,3 @@ async fn purge_drafts(state: &AppState) -> AppResult<()> {
     }
     Ok(())
 }
-
-/// 背景排程：每 10 分鐘檢查一次。伺服器重開機後會補發，不會漏。
-pub fn spawn_scheduler(state: AppState) {
-    tokio::spawn(async move {
-        let mut tick = tokio::time::interval(std::time::Duration::from_secs(600));
-        loop {
-            tick.tick().await;
-            if let Err(e) = sweep(&state, Local::now()).await {
-                tracing::error!("fridge sweep failed: {e}");
-            }
-        }
-    });
-}
