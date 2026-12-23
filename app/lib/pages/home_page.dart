@@ -7,10 +7,10 @@ import '../chat/chat_store.dart';
 import '../push/push.dart';
 import '../push/push_controller.dart';
 import 'chat_page.dart';
+import 'fridge_page.dart';
 import 'me_page.dart';
 import 'report_page.dart';
 import 'todo_page.dart';
-import 'widgets.dart';
 
 /// 主畫面：上方分頁切換。未完成的分頁依計畫逐步加入。
 class HomePage extends StatefulWidget {
@@ -27,11 +27,11 @@ class _HomePageState extends State<HomePage> {
   int _index = 0;
 
   static const _tabs = [
-    (icon: Icons.chat_bubble_outline, label: '聊天', note: ''),
-    (icon: Icons.checklist, label: '待辦', note: ''),
-    (icon: Icons.add_a_photo_outlined, label: '回報', note: ''),
-    (icon: Icons.kitchen_outlined, label: '冰箱', note: '物品登記與到期提醒（W5）'),
-    (icon: Icons.person_outline, label: '我的', note: ''),
+    (icon: Icons.chat_bubble_outline, label: '聊天'),
+    (icon: Icons.checklist, label: '待辦'),
+    (icon: Icons.add_a_photo_outlined, label: '回報'),
+    (icon: Icons.kitchen_outlined, label: '冰箱'),
+    (icon: Icons.person_outline, label: '我的'),
   ];
 
   @override
@@ -72,7 +72,7 @@ class _HomePageState extends State<HomePage> {
                 final unread = _store.group?.unread ?? 0;
                 // 待辦的徽章：只對採買人顯示，數字是需要他處理的通報數
                 final todo = _store.isHandler ? _store.openTasks.length : 0;
-                final badges = [unread, todo, 0, 0, 0];
+                final badges = [unread, todo, 0, _store.fridgeAttention, 0];
                 return NavigationBar(
                   selectedIndex: _index,
                   onDestinationSelected: _select,
@@ -93,7 +93,7 @@ class _HomePageState extends State<HomePage> {
                   ChatView(store: _store, push: _push),
                   TodoPage(store: _store),
                   ReportPage(store: _store),
-                  for (final t in _tabs.sublist(3, _tabs.length - 1)) StateMessage(icon: Icons.construction_outlined, title: '開發中', note: t.note),
+                  FridgePage(store: _store),
                   MePage(session: widget.session, push: _push),
                 ],
               ),

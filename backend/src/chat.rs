@@ -150,6 +150,10 @@ pub struct MessageView {
     pub task_id: Option<Uuid>,
     #[sqlx(skip)]
     pub task: Option<supplies::TaskView>,
+    /// 冰箱到期卡片所指的物品
+    pub fridge_item_id: Option<Uuid>,
+    #[sqlx(skip)]
+    pub fridge_item: Option<crate::fridge::FridgeView>,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -171,7 +175,7 @@ struct RoomView {
 async fn list_rooms(State(state): State<AppState>, user: AuthUser) -> AppResult<Json<Vec<RoomView>>> {
     let room_id = group_room(&state.db).await?;
     let last_message = sqlx::query_as(
-        "SELECT m.seq, m.room_id, m.sender_id, COALESCE(u.display_name, '小助手') AS sender_name, m.client_id, m.body, m.image_id, m.image_width, m.image_height, m.created_at, m.task_id
+        "SELECT m.seq, m.room_id, m.sender_id, COALESCE(u.display_name, '小助手') AS sender_name, m.client_id, m.body, m.image_id, m.image_width, m.image_height, m.created_at, m.task_id, m.fridge_item_id
          FROM messages m LEFT JOIN users u ON u.id = m.sender_id
          WHERE m.room_id = ?1 ORDER BY m.seq DESC LIMIT 1",
     )
@@ -220,11 +224,11 @@ struct MessagePage {
 async fn list_messages(State(state): State<AppState>, _user: AuthUser, Path(id): Path<Uuid>, Query(q): Query<PageQuery>) -> AppResult<Json<MessagePage>> {
     check_room(&state.db, id).await?;
     let sql = if q.after.is_some() {
-        "SELECT m.seq, m.room_id, m.sender_id, COALESCE(u.display_name, '小助手') AS sender_name, m.client_id, m.body, m.image_id, m.image_width, m.image_height, m.created_at, m.task_id
+        "SELECT m.seq, m.room_id, m.sender_id, COALESCE(u.display_name, '小助手') AS sender_name, m.client_id, m.body, m.image_id, m.image_width, m.image_height, m.created_at, m.task_id, m.fridge_item_id
          FROM messages m LEFT JOIN users u ON u.id = m.sender_id
          WHERE m.room_id = ?1 AND m.seq > ?2 ORDER BY m.seq LIMIT ?3"
     } else {
-        "SELECT m.seq, m.room_id, m.sender_id, COALESCE(u.display_name, '小助手') AS sender_name, m.client_id, m.body, m.image_id, m.image_width, m.image_height, m.created_at, m.task_id
+        "SELECT m.seq, m.room_id, m.sender_id, COALESCE(u.display_name, '小助手') AS sender_name, m.client_id, m.body, m.image_id, m.image_width, m.image_height, m.created_at, m.task_id, m.fridge_item_id
          FROM messages m LEFT JOIN users u ON u.id = m.sender_id
          WHERE m.room_id = ?1 AND m.seq < ?2 ORDER BY m.seq DESC LIMIT ?3"
     };
@@ -293,6 +297,8 @@ pub(crate) enum Content<'a> {
     Image(StoredImage),
     /// 小助手的缺貨通報卡片
     Task { id: Uuid, body: &'a str },
+    /// 小助手的冰箱到期卡片
+    Fridge { id: Uuid, body: &'a str },
 }
 
 /// 小助手在群組發言。`notify` 指定當事人時只推播給他（例如「你的優格明天到期」），None 則推播給所有人；
@@ -308,16 +314,17 @@ pub async fn post_assistant_message(state: &AppState, body: &str, notify: Option
 /// 寫入訊息並廣播。`from` 為 None 代表小助手。回傳 (訊息, 是否新建)；同一 client_id 重送會拿到原本那則。
 pub(crate) async fn insert_message(state: &AppState, room_id: Uuid, from: Option<(Uuid, Uuid)>, content: Content<'_>) -> AppResult<(MessageView, bool)> {
     let (sender_id, client_id) = from.unzip();
-    let (body, image, task_id) = match content {
-        Content::Text(body) => (body, None, None),
-        Content::Image(image) => ("", Some(image), None),
-        Content::Task { id, body } => (body, None, Some(id)),
+    let (body, image, task_id, fridge_id) = match content {
+        Content::Text(body) => (body, None, None, None),
+        Content::Image(image) => ("", Some(image), None, None),
+        Content::Task { id, body } => (body, None, Some(id), None),
+        Content::Fridge { id, body } => (body, None, None, Some(id)),
     };
     let _guard = state.chat.write_lock.lock().await;
     let mut tx = state.db.begin().await?;
     let inserted: Option<(i64,)> = sqlx::query_as(
-        "INSERT INTO messages (room_id, sender_id, client_id, body, created_at, image_id, image_width, image_height, task_id)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+        "INSERT INTO messages (room_id, sender_id, client_id, body, created_at, image_id, image_width, image_height, task_id, fridge_item_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
          ON CONFLICT (sender_id, client_id) DO NOTHING RETURNING seq",
     )
     .bind(room_id)
@@ -329,10 +336,11 @@ pub(crate) async fn insert_message(state: &AppState, room_id: Uuid, from: Option
     .bind(image.map(|i| i.width))
     .bind(image.map(|i| i.height))
     .bind(task_id)
+    .bind(fridge_id)
     .fetch_optional(&mut *tx)
     .await?;
     let mut message: MessageView = sqlx::query_as(
-        "SELECT m.seq, m.room_id, m.sender_id, COALESCE(u.display_name, '小助手') AS sender_name, m.client_id, m.body, m.image_id, m.image_width, m.image_height, m.created_at, m.task_id
+        "SELECT m.seq, m.room_id, m.sender_id, COALESCE(u.display_name, '小助手') AS sender_name, m.client_id, m.body, m.image_id, m.image_width, m.image_height, m.created_at, m.task_id, m.fridge_item_id
          FROM messages m LEFT JOIN users u ON u.id = m.sender_id
          WHERE m.seq = ?1 OR (m.sender_id = ?2 AND m.client_id = ?3)",
     )

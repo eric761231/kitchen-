@@ -43,6 +43,7 @@ async fn main() -> anyhow::Result<()> {
 }
 
 async fn serve(state: AppState) -> anyhow::Result<()> {
+    kitchen_backend::fridge::spawn_scheduler(state.clone());
     let bind = state.config.bind_addr.clone();
     let cors = state.config.cors_origin.clone();
     let mut app = kitchen_backend::app(state).layer(TraceLayer::new_for_http());

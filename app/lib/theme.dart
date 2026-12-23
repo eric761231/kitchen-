@@ -31,6 +31,9 @@ const double kPhotoBubbleWidth = 260;
 /// 通報卡片上的縮圖大小
 const double kTaskThumbSize = 72;
 
+/// 登記冰箱物品時，照片預覽的高度
+const double kFridgePreviewHeight = 160;
+
 /// 單一狀態的配色：前景（文字、圖示）＋底色（標籤背景）
 class StatusTone {
   const StatusTone(this.foreground, this.background);

@@ -212,6 +212,8 @@ class ChatStore extends ChangeNotifier with WidgetsBindingObserver {
         _markActiveRead();
       case 'task':
         _putTask(SupplyTask.fromJson(e['task'] as Map<String, dynamic>));
+      case 'fridge':
+        _putFridge(FridgeItem.fromJson(e['item'] as Map<String, dynamic>));
       case 'read':
         final r = room(e['room_id'] as String);
         if (r == null) return;
@@ -241,6 +243,7 @@ class ChatStore extends ChangeNotifier with WidgetsBindingObserver {
     held.forEach(_apply);
     _changed();
     unawaited(loadTasks());
+    if (fridgeLoaded) unawaited(loadFridge());
     for (final r in rooms) {
       if (r.loaded) unawaited(_catchUp(r));
       for (final m in List.of(r.outbox)) {
@@ -272,6 +275,8 @@ class ChatStore extends ChangeNotifier with WidgetsBindingObserver {
   bool tasksLoaded = false;
   String? tasksError;
 
+  bool get isAdmin => _session.user?.role == 'admin';
+
   bool get isHandler => const ['buyer', 'admin'].contains(_session.user?.role);
 
   /// 未結案，急迫的在前（待處理比已叫貨急，同狀態等越久越急）
@@ -300,7 +305,112 @@ class ChatStore extends ChangeNotifier with WidgetsBindingObserver {
   ChatMessage _msg(Map<String, dynamic> json) {
     final m = ChatMessage.fromJson(json);
     if (m.task != null) _putTask(m.task!);
+    if (m.fridgeItem != null) _putFridge(m.fridgeItem!);
     return m;
+  }
+
+  // ---------- 冰箱 ----------
+
+  /// 冰箱物品（含已取走、已丟掉的），以 id 為鍵；卡片與冰箱頁都從這裡讀
+  final Map<String, FridgeItem> fridge = {};
+  bool fridgeLoaded = false;
+  String? fridgeError;
+
+  /// 伺服器有沒有標籤辨識功能
+  bool ocrAvailable = false;
+
+  /// 正在登記中的草稿（面板開著）；其餘的草稿是上次沒做完留下的，載入時會清掉
+  final Set<String> _draftsInUse = {};
+  int _creatingDrafts = 0;
+
+  /// 還在冰箱裡的物品，快過期的在前，沒有到期日的最後
+  List<FridgeItem> get fridgeItems =>
+      fridge.values.where((i) => i.isOpen).toList()..sort((a, b) {
+        final x = a.expireOn, y = b.expireOn;
+        if (x == null || y == null) return x == y ? 0 : (x == null ? 1 : -1);
+        return x.compareTo(y);
+      });
+
+  /// 自己快到期或已過期的物品數（冰箱分頁的徽章）
+  int get fridgeAttention => fridgeItems.where((i) => i.isOpen && i.ownerId == me && (i.daysLeft() ?? 99) <= 1).length;
+
+  void _putFridge(FridgeItem i) {
+    final old = fridge[i.id];
+    if (old == null || !i.updatedAt.isBefore(old.updatedAt)) fridge[i.id] = i;
+    _changed();
+  }
+
+  Future<void> loadFridge() async {
+    try {
+      final res = await _session.send('GET', '/api/fridge') as Map<String, dynamic>;
+      final items = [for (final j in res['items'] as List<dynamic>) FridgeItem.fromJson(j as Map<String, dynamic>)];
+      // 伺服器清單沒有的未結案物品（離線期間被處理或清除）不再顯示
+      final ids = {for (final i in items) i.id};
+      fridge.removeWhere((id, i) => (i.isOpen || i.isDraft) && !ids.contains(id));
+      items.forEach(_putFridge);
+      _dropStaleDrafts(items);
+      ocrAvailable = res['ocr'] as bool;
+      fridgeError = null;
+      fridgeLoaded = true;
+    } catch (e) {
+      fridgeError = describeError(e);
+    }
+    _changed();
+  }
+
+  /// 上次沒做完（App 被關掉）而留下的草稿直接取消，不佔用名額、也不出現在清單
+  void _dropStaleDrafts(List<FridgeItem> items) {
+    if (_creatingDrafts > 0) return;
+    for (final i in items.where((i) => i.isDraft && i.ownerId == me && !_draftsInUse.contains(i.id))) {
+      unawaited(cancelDraft(i));
+    }
+  }
+
+  /// 拍照後建立草稿並辨識標籤（可能要幾秒）
+  Future<FridgeItem> createDraft(Uint8List photo, String zone) async {
+    _creatingDrafts++;
+    try {
+      final res = await _session.upload('/api/fridge/draft?zone=$zone', photo);
+      final item = FridgeItem.fromJson(res as Map<String, dynamic>);
+      _draftsInUse.add(item.id);
+      _putFridge(item);
+      return item;
+    } finally {
+      _creatingDrafts--;
+    }
+  }
+
+  /// 確認登記（或修改）。沒有到期日就進「待確認」。
+  Future<FridgeItem> saveFridge(FridgeItem item, {required String name, required String zone, DateTime? expireOn}) =>
+      _fridgeCall('PUT', item.id, '', {'name': name, 'zone': zone, 'expire_on': expireOn == null ? null : formatDay(expireOn)});
+
+  Future<void> cancelDraft(FridgeItem item) async {
+    _draftsInUse.remove(item.id);
+    fridge.remove(item.id);
+    _changed();
+    try {
+      await _session.send('DELETE', '/api/fridge/${item.id}');
+    } catch (_) {
+      // 失敗也沒關係：草稿一天後伺服器會自動清掉
+    }
+  }
+
+  Future<FridgeItem> takeItem(FridgeItem i) => _fridgeCall('POST', i.id, '/take');
+  Future<FridgeItem> undoTake(FridgeItem i) => _fridgeCall('POST', i.id, '/undo');
+  Future<FridgeItem> discardItem(FridgeItem i) => _fridgeCall('POST', i.id, '/discard');
+  Future<FridgeItem> keepItem(FridgeItem i, DateTime until) => _fridgeCall('POST', i.id, '/keep', {'until': formatDay(until)});
+
+  Future<FridgeItem> _fridgeCall(String method, String id, String action, [Object? body]) async {
+    try {
+      final res = await _session.send(method, '/api/fridge/$id$action', body: body);
+      final updated = FridgeItem.fromJson(res as Map<String, dynamic>);
+      _draftsInUse.remove(id);
+      _putFridge(updated);
+      return updated;
+    } on ApiException catch (e) {
+      if (e.status == 409 || e.status == 404) unawaited(loadFridge()); // 別人先處理了：換成最新狀態
+      rethrow;
+    }
   }
 
   Future<void> loadTasks() async {

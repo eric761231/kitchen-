@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'api.dart';
 import 'pages/home_page.dart';
@@ -21,6 +22,10 @@ class KitchenApp extends StatelessWidget {
       title: '辦公室廚房',
       debugShowCheckedModeBanner: false,
       theme: buildTheme(),
+      // 日期選擇器等內建元件顯示繁體中文
+      locale: const Locale('zh', 'TW'),
+      supportedLocales: const [Locale('zh', 'TW')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       home: ListenableBuilder(
         listenable: session,
         builder: (context, _) {

@@ -18,6 +18,10 @@ pub struct Config {
     pub vapid_subject: String,
     /// 內部 API（n8n）金鑰；沒設定就停用內部 API。至少 16 字元
     pub internal_key: Option<String>,
+    /// 冰箱標籤的文字辨識；找不到 Tesseract 就關閉（改為手動輸入到期日）
+    pub ocr: crate::ocr::Ocr,
+    /// 每天幾點以後才發送到期提醒（本機時間，預設 9）
+    pub reminder_hour: u32,
     /// 只供測試：允許把推播送到任意網址。不能由環境變數開啟
     pub allow_any_push_endpoint: bool,
 }
@@ -42,6 +46,10 @@ impl Config {
         if internal_key.as_ref().is_some_and(|k| k.len() < 16) {
             bail!("INTERNAL_KEY 至少要 16 個字元");
         }
+        let reminder_hour = match std::env::var("REMINDER_HOUR").ok().filter(|s| !s.is_empty()) {
+            Some(h) => h.parse::<u32>().ok().filter(|h| *h < 24).context("REMINDER_HOUR 需為 0～23")?,
+            None => 9,
+        };
         Ok(Self {
             database_path,
             media_dir,
@@ -51,6 +59,8 @@ impl Config {
             web_dir,
             internal_key,
             vapid_subject,
+            ocr: crate::ocr::Ocr::detect(),
+            reminder_hour,
             allow_any_push_endpoint: false,
         })
     }

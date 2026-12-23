@@ -41,7 +41,7 @@ struct Encoded {
     height: u32,
 }
 
-fn file(dir: &FsPath, id: Uuid, thumb: bool) -> PathBuf {
+pub(crate) fn file(dir: &FsPath, id: Uuid, thumb: bool) -> PathBuf {
     dir.join(if thumb { format!("{id}-thumb.jpg") } else { format!("{id}.jpg") })
 }
 

@@ -6,6 +6,7 @@ import '../chat/models.dart';
 import '../push/push_controller.dart';
 import '../theme.dart';
 import 'photo.dart';
+import 'fridge_card.dart';
 import 'tasks.dart';
 import 'widgets.dart';
 
@@ -260,6 +261,8 @@ class _Bubble extends StatelessWidget {
               alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
               child: message.task != null
                   ? TaskCard(store: store, task: message.task!)
+                  : message.fridgeItem != null
+                  ? FridgeCard(store: store, item: message.fridgeItem!)
                   : message.image != null || message.upload != null
                   ? PhotoBubble(store: store, message: message)
                   : DecoratedBox(

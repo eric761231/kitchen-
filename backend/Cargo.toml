@@ -20,6 +20,7 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 sha2 = "0.11.3"
+regex = "1.12"
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite", "uuid", "chrono", "migrate", "derive", "macros"] }
 thiserror = "2.0.23"
 tokio = { version = "1.55.0", features = ["full"] }

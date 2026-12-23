@@ -49,6 +49,12 @@ ngrok 免費方案第一次開網址會出現英文警告頁，按「Visit Site�
 
 要讓本機的 n8n 等工具呼叫內部 API（`/internal/*`），啟動前設定 `INTERNAL_KEY`（至少 16 字元）；呼叫時帶 `X-Internal-Key` 標頭。沒設定就整組停用，經 ngrok 進來的請求一律拒絕。
 
+### 冰箱登記的標籤辨識
+
+後端用 [Tesseract](https://github.com/UB-Mannheim/tesseract/wiki) 辨識標籤上的到期日。安裝時勾選「Chinese (Traditional)」語言包即可辨識中文；沒安裝時冰箱登記照常可用，只是到期日要手動輸入。後端依序尋找環境變數 `TESSERACT_PATH`、`PATH`、`C:\Program Files\Tesseract-OCR`，啟動記錄會顯示有沒有找到。
+
+到期提醒每天 `REMINDER_HOUR` 點（預設 9，本機時間）以後發送，可用環境變數調整。
+
 ### 開發注意
 
 - 需要 Flutter 3.44 以上。

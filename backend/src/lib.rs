@@ -3,8 +3,10 @@ pub mod auth;
 pub mod chat;
 pub mod config;
 pub mod error;
+pub mod fridge;
 pub mod internal;
 pub mod media;
+pub mod ocr;
 pub mod push;
 pub mod supplies;
 
@@ -81,7 +83,7 @@ pub async fn backup(db: &Db, media: &Path, dir: &Path, keep: usize) -> anyhow::R
 
 pub fn app(state: AppState) -> Router {
     let web_dir = state.config.web_dir.clone();
-    let router = api::router().merge(chat::router()).merge(supplies::router()).merge(internal::router()).with_state(state);
+    let router = api::router().merge(chat::router()).merge(supplies::router()).merge(fridge::router()).merge(internal::router()).with_state(state);
     match web_dir {
         // 同源提供 PWA：不必另外部署前端，用一個網址就能測試
         Some(dir) => router

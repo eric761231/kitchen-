@@ -55,6 +55,98 @@ class SupplyTask {
   bool get isOpen => status != 'arrived';
 }
 
+/// 標籤辨識的結果（只有草稿與待確認的物品有）
+class DateSuggestion {
+  const DateSuggestion({required this.state, this.date, this.confident = false, this.candidates = const []});
+
+  factory DateSuggestion.fromJson(Map<String, dynamic> j) => DateSuggestion(
+    state: j['state'] as String,
+    date: parseDay(j['date'] as String?),
+    confident: j['confident'] as bool,
+    candidates: [for (final d in j['candidates'] as List<dynamic>) parseDay(d as String)!],
+  );
+
+  /// off（沒有辨識功能）／failed（辨識失敗）／ok
+  final String state;
+  final DateTime? date;
+
+  /// 標示明確、唯一時才為 true，才會預填
+  final bool confident;
+  final List<DateTime> candidates;
+}
+
+/// "2026-12-31" → 當地的日期（沒有時間）
+DateTime? parseDay(String? s) {
+  if (s == null) return null;
+  final p = s.split('-').map(int.parse).toList();
+  return DateTime(p[0], p[1], p[2]);
+}
+
+String formatDay(DateTime d) => '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+DateTime today() {
+  final n = DateTime.now();
+  return DateTime(n.year, n.month, n.day);
+}
+
+/// 冰箱物品
+class FridgeItem {
+  FridgeItem({
+    required this.id,
+    required this.ownerId,
+    required this.ownerName,
+    required this.name,
+    required this.zone,
+    required this.status,
+    required this.image,
+    required this.updatedAt,
+    this.expireOn,
+    this.suggestion,
+    this.endedBy,
+    this.endedByName,
+  });
+
+  factory FridgeItem.fromJson(Map<String, dynamic> j) => FridgeItem(
+    id: j['id'] as String,
+    ownerId: j['owner_id'] as String,
+    ownerName: j['owner_name'] as String,
+    name: j['name'] as String,
+    zone: j['zone'] as String,
+    status: j['status'] as String,
+    expireOn: parseDay(j['expire_on'] as String?),
+    image: ChatImage(j['image_id'] as String, j['image_width'] as int, j['image_height'] as int),
+    suggestion: j['suggestion'] == null ? null : DateSuggestion.fromJson(j['suggestion'] as Map<String, dynamic>),
+    endedBy: j['ended_by'] as String?,
+    endedByName: j['ended_by_name'] as String?,
+    updatedAt: DateTime.parse(j['updated_at'] as String).toLocal(),
+  );
+
+  final String id;
+  final String ownerId;
+  final String ownerName;
+  final String name;
+
+  /// fridge（冷藏）／freezer（冷凍）
+  final String zone;
+
+  /// draft（還沒確認）／review（到期日待確認）／active／taken／discarded
+  final String status;
+  final DateTime? expireOn;
+  final ChatImage image;
+  final DateSuggestion? suggestion;
+  final String? endedBy;
+  final String? endedByName;
+  final DateTime updatedAt;
+
+  bool get isOpen => status == 'review' || status == 'active';
+  bool get isDraft => status == 'draft';
+  String get zoneLabel => zone == 'freezer' ? '冷凍' : '冷藏';
+
+  /// 距離到期還有幾天；已過期為負數。沒有到期日為 null
+  int? daysLeft([DateTime? now]) => expireOn?.difference(now ?? today()).inDays;
+  bool get isExpired => (daysLeft() ?? 0) < 0;
+}
+
 class ChatMessage {
   ChatMessage({
     required this.seq,
@@ -65,6 +157,7 @@ class ChatMessage {
     required this.createdAt,
     this.image,
     this.task,
+    this.fridgeItem,
     this.upload,
     this.error,
   });
@@ -78,6 +171,7 @@ class ChatMessage {
     createdAt: DateTime.parse(j['created_at'] as String).toLocal(),
     image: j['image_id'] == null ? null : ChatImage(j['image_id'] as String, j['image_width'] as int, j['image_height'] as int),
     task: j['task'] == null ? null : SupplyTask.fromJson(j['task'] as Map<String, dynamic>),
+    fridgeItem: j['fridge_item'] == null ? null : FridgeItem.fromJson(j['fridge_item'] as Map<String, dynamic>),
   );
 
   /// null 代表還沒送達伺服器
@@ -93,6 +187,9 @@ class ChatMessage {
 
   /// 小助手的缺貨通報卡片；狀態以 [ChatStore.tasks] 為準（會即時更新）
   final SupplyTask? task;
+
+  /// 小助手的冰箱到期卡片；狀態以 [ChatStore.fridge] 為準（會即時更新）
+  final FridgeItem? fridgeItem;
 
   /// 等待上傳的照片內容
   final Uint8List? upload;

@@ -73,8 +73,9 @@ pub async fn open_tasks(db: &Db) -> AppResult<Vec<TaskView>> {
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!("{SELECT_TASK} WHERE t.status <> 'arrived' ORDER BY t.created_at"))).fetch_all(db).await?)
 }
 
-/// 替訊息補上它所指的通報（卡片訊息）。
+/// 替訊息補上它所指的通報、冰箱物品（卡片訊息）。
 pub async fn attach(db: &Db, messages: &mut [MessageView]) -> AppResult<()> {
+    crate::fridge::attach(db, messages).await?;
     for m in messages.iter_mut().filter(|m| m.task_id.is_some()) {
         m.task = Some(task_view(db, m.task_id.expect("filtered")).await?);
     }

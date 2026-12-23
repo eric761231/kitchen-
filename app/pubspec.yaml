@@ -9,6 +9,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  flutter_localizations:
+    sdk: flutter
   http: ^1.7.0
   image_picker: ^1.2.4
   shared_preferences: ^2.5.6

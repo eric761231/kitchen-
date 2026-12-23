@@ -19,13 +19,14 @@ use crate::{
     AppState, auth,
     chat,
     error::{AppError, AppResult},
-    supplies,
+    fridge, supplies,
 };
 
 const PROXY_HEADERS: [&str; 8] = ["x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "forwarded", "x-real-ip", "cf-connecting-ip", "cf-ray", "via"];
 
 pub fn router() -> Router<AppState> {
     Router::new().route("/internal/assistant/messages", post(assistant_message)).route("/internal/tasks/open", get(open_tasks))
+        .route("/internal/fridge/sweep", post(fridge_sweep))
 }
 
 fn came_through_proxy(headers: &HeaderMap) -> bool {
@@ -71,4 +72,9 @@ async fn assistant_message(State(state): State<AppState>, _auth: Internal, Json(
 
 async fn open_tasks(State(state): State<AppState>, _auth: Internal) -> AppResult<Json<Value>> {
     Ok(Json(json!({ "tasks": supplies::open_tasks(&state.db).await? })))
+}
+
+/// 立刻檢查一次冰箱到期（平常由後端自己的排程執行；n8n 也可以呼叫）
+async fn fridge_sweep(State(state): State<AppState>, _auth: Internal) -> AppResult<Json<Value>> {
+    Ok(Json(json!({ "sent": fridge::sweep(&state, chrono::Local::now()).await? })))
 }

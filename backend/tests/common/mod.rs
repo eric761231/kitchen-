@@ -27,10 +27,14 @@ impl Drop for TempDir {
 }
 
 pub async fn setup() -> TestApp {
+    setup_with(|_| {}).await
+}
+
+pub async fn setup_with(tweak: impl FnOnce(&mut Config)) -> TestApp {
     let dir = std::env::temp_dir().join(format!("kitchen-test-{}", uuid::Uuid::new_v4()));
     let path = dir.join("test.db");
     let db = open_db(path.to_str().unwrap()).await.unwrap();
-    let config = Config {
+    let mut config = Config {
         database_path: path.to_string_lossy().into(),
         media_dir: dir.join("media"),
         jwt_secret: b"test-secret-test-secret-test-secret!".to_vec(),
@@ -39,8 +43,11 @@ pub async fn setup() -> TestApp {
         web_dir: None,
         internal_key: Some("test-internal-key-123456".into()),
         vapid_subject: "mailto:test@example.com".into(),
+        ocr: kitchen_backend::ocr::Ocr::Off,
+        reminder_hour: 9,
         allow_any_push_endpoint: true,
     };
+    tweak(&mut config);
     let state = AppState::new(db.clone(), config).await.unwrap();
     TestApp { router: app(state.clone()), db, state, _dir: TempDir(dir) }
 }
