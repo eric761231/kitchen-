@@ -96,10 +96,10 @@ class PushController extends ChangeNotifier {
   }
 
   Future<void> disable() => _whileBusy(() async {
-        await _session.send('PUT', '/api/me/push-subscription', body: {'subscription': null});
-        await unsubscribePush();
-        _set(PushStatus.off);
-      });
+    await _session.send('PUT', '/api/me/push-subscription', body: {'subscription': null});
+    await unsubscribePush();
+    _set(PushStatus.off);
+  });
 
   Future<void> test() => _whileBusy(() => _session.send('POST', '/api/me/push-test'));
 }

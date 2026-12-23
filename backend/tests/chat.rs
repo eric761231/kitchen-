@@ -423,3 +423,226 @@ async fn malformed_subscription_rejected() {
     let sub = json!({ "subscription": { "endpoint": "https://fcm.googleapis.com/x", "p256dh": "AAAA", "auth": "AAAA" } });
     assert_eq!(t.call("PUT", "/api/me/push-subscription", Some(&amy), Some(sub)).await.0, StatusCode::BAD_REQUEST);
 }
+
+// ---------- 缺貨通報 ----------
+
+async fn report(t: &TestApp, token: &str, item: &str) -> (StatusCode, Value) {
+    let path = format!("/api/supplies/{}/report", urlencoding(item));
+    let (s, b) = raw(t, "POST", &path, Some(token), png(800, 600)).await;
+    (s, serde_json::from_slice(&b).unwrap_or(Value::Null))
+}
+
+fn urlencoding(s: &str) -> String {
+    s.bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
+async fn step(t: &TestApp, token: &str, task: &Value, action: &str) -> (StatusCode, Value) {
+    t.call("POST", &format!("/api/tasks/{}/{action}", task["id"].as_str().unwrap()), Some(token), None).await
+}
+
+#[tokio::test]
+async fn report_posts_card_and_notifies_only_buyers() {
+    let t = setup().await;
+    let (boss, _) = t.onboard("boss", "admin").await;
+    let (mia, _) = t.onboard("mia", "buyer").await;
+    let (amy, _) = t.onboard("amy", "member").await;
+    let (mut boss_p, mut mia_p, mut amy_p) = (Phone::new(StatusCode::CREATED).await, Phone::new(StatusCode::CREATED).await, Phone::new(StatusCode::CREATED).await);
+    boss_p.subscribe(&t, &boss).await;
+    mia_p.subscribe(&t, &mia).await;
+    amy_p.subscribe(&t, &amy).await;
+
+    let (s, task) = report(&t, &amy, "酒精").await;
+    assert_eq!(s, StatusCode::OK, "{task}");
+    assert_eq!((task["status"].as_str(), task["reporter_name"].as_str()), (Some("pending"), Some("amy 名稱")));
+    assert_eq!(mia_p.next().await.1["body"], "amy 名稱回報酒精快用完了，請安排採買");
+    boss_p.expect_silence().await; // 有採買人時，管理者不被打擾
+    amy_p.expect_silence().await;
+
+    // 卡片在群組對話裡，大家都看得到，且帶著通報的目前狀態
+    let group = room_id(&t, &mia).await;
+    let page = t.call("GET", &format!("/api/rooms/{group}/messages"), Some(&amy), None).await.1;
+    let card = &page["messages"][0];
+    assert!(card["sender_id"].is_null());
+    assert_eq!((card["task"]["item"].as_str(), card["task"]["status"].as_str()), (Some("酒精"), Some("pending")));
+    assert_eq!(room(&t, &mia).await["unread"], 1);
+}
+
+#[tokio::test]
+async fn admin_is_notified_when_there_is_no_buyer() {
+    let t = setup().await;
+    let (boss, _) = t.onboard("boss", "admin").await;
+    let (amy, _) = t.onboard("amy", "member").await;
+    let mut boss_p = Phone::new(StatusCode::CREATED).await;
+    boss_p.subscribe(&t, &boss).await;
+    report(&t, &amy, "擦手紙").await;
+    assert!(boss_p.next().await.1["body"].as_str().unwrap().contains("擦手紙"));
+}
+
+#[tokio::test]
+async fn duplicate_and_invalid_reports_are_rejected() {
+    let t = setup().await;
+    let (amy, _) = t.onboard("amy", "member").await;
+    let (bob, _) = t.onboard("bob", "member").await;
+    assert_eq!(report(&t, &amy, "酒精").await.0, StatusCode::OK);
+    let (s, v) = report(&t, &bob, "酒精").await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    assert!(v["message"].as_str().unwrap().contains("已有通報（待處理）"), "{v}");
+    assert_eq!(report(&t, &amy, "洗碗精").await.0, StatusCode::BAD_REQUEST);
+    let path = format!("/api/supplies/{}/report", urlencoding("餐巾紙"));
+    assert_eq!(raw(&t, "POST", &path, Some(&amy), b"not an image".to_vec()).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(raw(&t, "POST", &path, None, png(10, 10)).await.0, StatusCode::UNAUTHORIZED);
+    let (_, v) = t.call("GET", "/api/tasks", Some(&amy), None).await;
+    assert_eq!(v["tasks"].as_array().unwrap().len(), 1, "只有第一筆");
+    assert_eq!(v["items"], json!(["餐巾紙", "擦手紙", "酒精"]));
+    // 被拒絕的照片不能殘留在磁碟上：第一筆通報的 2 個檔案而已
+    assert_eq!(std::fs::read_dir(&t.state.config.media_dir).unwrap().count(), 2);
+}
+
+#[tokio::test]
+async fn simultaneous_reports_create_exactly_one_task() {
+    let t = setup().await;
+    let (amy, _) = t.onboard("amy", "member").await;
+    let (bob, _) = t.onboard("bob", "member").await;
+    let (a, b) = tokio::join!(report(&t, &amy, "酒精"), report(&t, &bob, "酒精"));
+    let mut codes = [a.0, b.0];
+    codes.sort();
+    assert_eq!(codes, [StatusCode::OK, StatusCode::CONFLICT]);
+    let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM supply_tasks").fetch_one(&t.db).await.unwrap();
+    assert_eq!(n, 1);
+}
+
+#[tokio::test]
+async fn order_and_arrival_flow_with_permissions() {
+    let t = setup().await;
+    let (mia, _) = t.onboard("mia", "buyer").await;
+    let (kai, _) = t.onboard("kai", "buyer").await;
+    let (amy, _) = t.onboard("amy", "member").await;
+    let mut amy_p = Phone::new(StatusCode::CREATED).await;
+    amy_p.subscribe(&t, &amy).await;
+    let (_, task) = report(&t, &amy, "酒精").await;
+
+    assert_eq!(step(&t, &amy, &task, "ordered").await.0, StatusCode::FORBIDDEN, "一般同事不能改狀態");
+    assert_eq!(step(&t, &mia, &task, "arrived").await.0, StatusCode::CONFLICT, "不能跳過已叫貨");
+
+    let (s, v) = step(&t, &mia, &task, "ordered").await;
+    assert_eq!((s, v["status"].as_str(), v["handler_name"].as_str()), (StatusCode::OK, Some("ordered"), Some("mia 名稱")));
+    assert_eq!(amy_p.next().await.1["body"], "酒精已叫貨（mia 名稱處理）");
+    // 同一人連按兩次沒事；別的採買人按則被告知已更新
+    assert_eq!(step(&t, &mia, &task, "ordered").await.0, StatusCode::OK);
+    assert_eq!(step(&t, &kai, &task, "ordered").await.0, StatusCode::CONFLICT);
+    amy_p.expect_silence().await;
+
+    assert_eq!(step(&t, &kai, &task, "arrived").await.1["status"], "arrived");
+    assert_eq!(amy_p.next().await.1["body"], "酒精已到貨");
+    assert_eq!(step(&t, &mia, &task, "arrived").await.0, StatusCode::CONFLICT);
+
+    // 結案後可以再回報同一品項
+    assert_eq!(report(&t, &amy, "酒精").await.0, StatusCode::OK);
+    assert_eq!(t.call("POST", &format!("/api/tasks/{}/ordered", Uuid::new_v4()), Some(&mia), None).await.0, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn undo_is_limited_to_the_same_person_one_step_and_two_minutes() {
+    let t = setup().await;
+    let (mia, _) = t.onboard("mia", "buyer").await;
+    let (kai, _) = t.onboard("kai", "buyer").await;
+    let (amy, _) = t.onboard("amy", "member").await;
+    let mut amy_p = Phone::new(StatusCode::CREATED).await;
+    amy_p.subscribe(&t, &amy).await;
+    let (_, task) = report(&t, &amy, "酒精").await;
+    assert_eq!(step(&t, &mia, &task, "undo").await.0, StatusCode::CONFLICT, "還沒有可復原的步驟");
+
+    step(&t, &mia, &task, "ordered").await;
+    amy_p.next().await;
+    assert_eq!(step(&t, &kai, &task, "undo").await.0, StatusCode::CONFLICT, "不是自己按的");
+    let (s, v) = step(&t, &mia, &task, "undo").await;
+    assert_eq!((s, v["status"].as_str(), v["handler_name"].is_null()), (StatusCode::OK, Some("pending"), true));
+    assert_eq!(amy_p.next().await.1["body"], "更正：酒精目前是「待處理」");
+    assert_eq!(step(&t, &mia, &task, "undo").await.0, StatusCode::CONFLICT, "只能退一步");
+
+    // 超過兩分鐘就不能復原
+    step(&t, &mia, &task, "ordered").await;
+    sqlx::query("UPDATE supply_tasks SET updated_at = ?1").bind(chrono::Utc::now() - chrono::Duration::minutes(3)).execute(&t.db).await.unwrap();
+    assert_eq!(step(&t, &mia, &task, "undo").await.0, StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn task_change_is_pushed_to_connected_apps() {
+    let t = setup().await;
+    let (mia, _) = t.onboard("mia", "buyer").await;
+    let (amy, _) = t.onboard("amy", "member").await;
+    let (_, task) = report(&t, &amy, "酒精").await;
+    let addr = serve(t.router.clone()).await;
+    let mut ws = connect(&addr, &amy).await;
+    next_event(&mut ws).await;
+    step(&t, &mia, &task, "ordered").await;
+    let e = next_event(&mut ws).await;
+    assert_eq!((e["type"].as_str(), e["task"]["status"].as_str()), (Some("task"), Some("ordered")));
+}
+
+#[tokio::test]
+async fn finished_tasks_disappear_from_list_after_a_week() {
+    let t = setup().await;
+    let (mia, _) = t.onboard("mia", "buyer").await;
+    let (amy, _) = t.onboard("amy", "member").await;
+    let (_, task) = report(&t, &amy, "酒精").await;
+    step(&t, &mia, &task, "ordered").await;
+    step(&t, &mia, &task, "arrived").await;
+    let count = async || t.call("GET", "/api/tasks", Some(&amy), None).await.1["tasks"].as_array().unwrap().len();
+    assert_eq!(count().await, 1, "剛完成的還看得到");
+    sqlx::query("UPDATE supply_tasks SET updated_at = ?1").bind(chrono::Utc::now() - chrono::Duration::days(8)).execute(&t.db).await.unwrap();
+    assert_eq!(count().await, 0);
+}
+
+// ---------- 內部 API ----------
+
+async fn internal(t: &TestApp, method: &str, path: &str, headers: &[(&str, &str)], body: Value) -> (StatusCode, Value) {
+    use http_body_util::BodyExt;
+    use tower::ServiceExt;
+    let mut req = axum::http::Request::builder().method(method).uri(path).header("content-type", "application/json");
+    for (k, v) in headers {
+        req = req.header(*k, *v);
+    }
+    let res = t.router.clone().oneshot(req.body(axum::body::Body::from(body.to_string())).unwrap()).await.unwrap();
+    let status = res.status();
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+}
+
+#[tokio::test]
+async fn internal_api_needs_key_and_rejects_proxied_requests() {
+    let t = setup().await;
+    let (amy, _) = t.onboard("amy", "member").await;
+    let mut phone = Phone::new(StatusCode::CREATED).await;
+    phone.subscribe(&t, &amy).await;
+    let key = ("x-internal-key", "test-internal-key-123456");
+    let body = json!({ "body": "明天是點心日", "notify_user": user_id(&t, &amy).await });
+
+    assert_eq!(internal(&t, "POST", "/internal/assistant/messages", &[], body.clone()).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(internal(&t, "POST", "/internal/assistant/messages", &[("x-internal-key", "wrong-wrong-wrong-1")], body.clone()).await.0, StatusCode::UNAUTHORIZED);
+    // 金鑰正確，但經過 ngrok／Cloudflare 等代理：當作路徑不存在
+    for proxy in [("x-forwarded-for", "1.2.3.4"), ("x-forwarded-host", "x.ngrok-free.dev"), ("cf-connecting-ip", "1.2.3.4"), ("ngrok-trace-id", "x")] {
+        assert_eq!(internal(&t, "POST", "/internal/assistant/messages", &[key, proxy], body.clone()).await.0, StatusCode::NOT_FOUND, "{proxy:?}");
+    }
+    assert!(phone.received.try_recv().is_err());
+
+    let (s, v) = internal(&t, "POST", "/internal/assistant/messages", &[key], body).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(phone.next().await.1["body"], "明天是點心日");
+    assert_eq!(internal(&t, "POST", "/internal/assistant/messages", &[key], json!({ "body": "  " })).await.0, StatusCode::BAD_REQUEST);
+
+    report(&t, &amy, "酒精").await;
+    let (s, v) = internal(&t, "GET", "/internal/tasks/open", &[key], Value::Null).await;
+    assert_eq!((s, v["tasks"][0]["item"].as_str()), (StatusCode::OK, Some("酒精")));
+}
+
+#[tokio::test]
+async fn internal_api_is_off_without_a_configured_key() {
+    let t = setup().await;
+    let mut config = (*t.state.config).clone();
+    config.internal_key = None;
+    let off = kitchen_backend::app(kitchen_backend::AppState::new(t.db.clone(), config).await.unwrap());
+    use tower::ServiceExt;
+    let req = axum::http::Request::builder().uri("/internal/tasks/open").header("x-internal-key", "test-internal-key-123456").body(axum::body::Body::empty()).unwrap();
+    assert_eq!(off.oneshot(req).await.unwrap().status(), StatusCode::NOT_FOUND);
+}

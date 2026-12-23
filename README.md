@@ -47,6 +47,8 @@ powershell -ExecutionPolicy Bypass -File deploy\windows\run-local.ps1           
 
 ngrok 免費方案第一次開網址會出現英文警告頁，按「Visit Site」即可。
 
+要讓本機的 n8n 等工具呼叫內部 API（`/internal/*`），啟動前設定 `INTERNAL_KEY`（至少 16 字元）；呼叫時帶 `X-Internal-Key` 標頭。沒設定就整組停用，經 ngrok 進來的請求一律拒絕。
+
 ### 開發注意
 
 - 需要 Flutter 3.44 以上。

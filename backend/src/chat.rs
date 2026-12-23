@@ -30,12 +30,13 @@ use crate::{
     auth::{self, AuthUser},
     error::{AppError, AppResult},
     media::{self, StoredImage},
+    supplies,
     push::{Notification, Subscription},
 };
 
 const MAX_BODY_CHARS: usize = 4000;
 const PAGE_SIZE: i64 = 50;
-const ASSISTANT_NAME: &str = "小助手";
+pub(crate) const ASSISTANT_NAME: &str = "小助手";
 const GROUP_NAME: &str = "廚房群組";
 /// App 在前景時每 15 秒回報一次；超過這個時間沒回報就視為不在畫面上，改發推播。
 const VISIBLE_TTL: Duration = Duration::from_secs(25);
@@ -91,7 +92,7 @@ impl ChatHub {
         let _ = self.tx.send(Event::KickUser(id));
     }
 
-    fn publish(&self, event: Value) {
+    pub(crate) fn publish(&self, event: Value) {
         let _ = self.tx.send(Event::Send(event.to_string())); // 沒有人連線時會回錯，可忽略
     }
 
@@ -112,7 +113,7 @@ impl ChatHub {
 // ---------- 聊天室 ----------
 
 /// 全員群組（小助手也在裡面發言）。第一次使用時建立。
-async fn group_room(db: &Db) -> AppResult<Uuid> {
+pub(crate) async fn group_room(db: &Db) -> AppResult<Uuid> {
     let find = || sqlx::query_as::<_, (Uuid,)>("SELECT id FROM rooms WHERE kind = 'group'");
     if let Some((id,)) = find().fetch_optional(db).await? {
         return Ok(id);
@@ -145,6 +146,10 @@ pub struct MessageView {
     pub image_width: Option<i64>,
     pub image_height: Option<i64>,
     pub created_at: DateTime<Utc>,
+    /// 缺貨通報卡片所指的通報
+    pub task_id: Option<Uuid>,
+    #[sqlx(skip)]
+    pub task: Option<supplies::TaskView>,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -166,7 +171,7 @@ struct RoomView {
 async fn list_rooms(State(state): State<AppState>, user: AuthUser) -> AppResult<Json<Vec<RoomView>>> {
     let room_id = group_room(&state.db).await?;
     let last_message = sqlx::query_as(
-        "SELECT m.seq, m.room_id, m.sender_id, COALESCE(u.display_name, '小助手') AS sender_name, m.client_id, m.body, m.image_id, m.image_width, m.image_height, m.created_at
+        "SELECT m.seq, m.room_id, m.sender_id, COALESCE(u.display_name, '小助手') AS sender_name, m.client_id, m.body, m.image_id, m.image_width, m.image_height, m.created_at, m.task_id
          FROM messages m LEFT JOIN users u ON u.id = m.sender_id
          WHERE m.room_id = ?1 ORDER BY m.seq DESC LIMIT 1",
     )
@@ -215,11 +220,11 @@ struct MessagePage {
 async fn list_messages(State(state): State<AppState>, _user: AuthUser, Path(id): Path<Uuid>, Query(q): Query<PageQuery>) -> AppResult<Json<MessagePage>> {
     check_room(&state.db, id).await?;
     let sql = if q.after.is_some() {
-        "SELECT m.seq, m.room_id, m.sender_id, COALESCE(u.display_name, '小助手') AS sender_name, m.client_id, m.body, m.image_id, m.image_width, m.image_height, m.created_at
+        "SELECT m.seq, m.room_id, m.sender_id, COALESCE(u.display_name, '小助手') AS sender_name, m.client_id, m.body, m.image_id, m.image_width, m.image_height, m.created_at, m.task_id
          FROM messages m LEFT JOIN users u ON u.id = m.sender_id
          WHERE m.room_id = ?1 AND m.seq > ?2 ORDER BY m.seq LIMIT ?3"
     } else {
-        "SELECT m.seq, m.room_id, m.sender_id, COALESCE(u.display_name, '小助手') AS sender_name, m.client_id, m.body, m.image_id, m.image_width, m.image_height, m.created_at
+        "SELECT m.seq, m.room_id, m.sender_id, COALESCE(u.display_name, '小助手') AS sender_name, m.client_id, m.body, m.image_id, m.image_width, m.image_height, m.created_at, m.task_id
          FROM messages m LEFT JOIN users u ON u.id = m.sender_id
          WHERE m.room_id = ?1 AND m.seq < ?2 ORDER BY m.seq DESC LIMIT ?3"
     };
@@ -231,6 +236,7 @@ async fn list_messages(State(state): State<AppState>, _user: AuthUser, Path(id):
         .await?;
     let has_more = messages.len() as i64 > PAGE_SIZE;
     messages.truncate(PAGE_SIZE as usize);
+    supplies::attach(&state.db, &mut messages).await?;
     if q.after.is_none() {
         messages.reverse();
     }
@@ -282,9 +288,11 @@ async fn send_image(State(state): State<AppState>, user: AuthUser, Path(id): Pat
     Ok(Json(message))
 }
 
-enum Content<'a> {
+pub(crate) enum Content<'a> {
     Text(&'a str),
     Image(StoredImage),
+    /// 小助手的缺貨通報卡片
+    Task { id: Uuid, body: &'a str },
 }
 
 /// 小助手在群組發言。`notify` 指定當事人時只推播給他（例如「你的優格明天到期」），None 則推播給所有人；
@@ -298,17 +306,18 @@ pub async fn post_assistant_message(state: &AppState, body: &str, notify: Option
 }
 
 /// 寫入訊息並廣播。`from` 為 None 代表小助手。回傳 (訊息, 是否新建)；同一 client_id 重送會拿到原本那則。
-async fn insert_message(state: &AppState, room_id: Uuid, from: Option<(Uuid, Uuid)>, content: Content<'_>) -> AppResult<(MessageView, bool)> {
+pub(crate) async fn insert_message(state: &AppState, room_id: Uuid, from: Option<(Uuid, Uuid)>, content: Content<'_>) -> AppResult<(MessageView, bool)> {
     let (sender_id, client_id) = from.unzip();
-    let (body, image) = match content {
-        Content::Text(body) => (body, None),
-        Content::Image(image) => ("", Some(image)),
+    let (body, image, task_id) = match content {
+        Content::Text(body) => (body, None, None),
+        Content::Image(image) => ("", Some(image), None),
+        Content::Task { id, body } => (body, None, Some(id)),
     };
     let _guard = state.chat.write_lock.lock().await;
     let mut tx = state.db.begin().await?;
     let inserted: Option<(i64,)> = sqlx::query_as(
-        "INSERT INTO messages (room_id, sender_id, client_id, body, created_at, image_id, image_width, image_height)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+        "INSERT INTO messages (room_id, sender_id, client_id, body, created_at, image_id, image_width, image_height, task_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
          ON CONFLICT (sender_id, client_id) DO NOTHING RETURNING seq",
     )
     .bind(room_id)
@@ -319,10 +328,11 @@ async fn insert_message(state: &AppState, room_id: Uuid, from: Option<(Uuid, Uui
     .bind(image.map(|i| i.id))
     .bind(image.map(|i| i.width))
     .bind(image.map(|i| i.height))
+    .bind(task_id)
     .fetch_optional(&mut *tx)
     .await?;
-    let message: MessageView = sqlx::query_as(
-        "SELECT m.seq, m.room_id, m.sender_id, COALESCE(u.display_name, '小助手') AS sender_name, m.client_id, m.body, m.image_id, m.image_width, m.image_height, m.created_at
+    let mut message: MessageView = sqlx::query_as(
+        "SELECT m.seq, m.room_id, m.sender_id, COALESCE(u.display_name, '小助手') AS sender_name, m.client_id, m.body, m.image_id, m.image_width, m.image_height, m.created_at, m.task_id
          FROM messages m LEFT JOIN users u ON u.id = m.sender_id
          WHERE m.seq = ?1 OR (m.sender_id = ?2 AND m.client_id = ?3)",
     )
@@ -338,6 +348,7 @@ async fn insert_message(state: &AppState, room_id: Uuid, from: Option<(Uuid, Uui
         upsert_read(&mut tx, room_id, sender, message.seq).await?; // 自己發的當然讀過
     }
     tx.commit().await?;
+    supplies::attach(&state.db, std::slice::from_mut(&mut message)).await?;
 
     state.chat.publish(json!({ "type": "message", "message": message }));
     if let Some(sender) = sender_id {
@@ -394,25 +405,31 @@ async fn mark_read(State(state): State<AppState>, user: AuthUser, Path(id): Path
 // ---------- 推播 ----------
 
 #[derive(Debug, Clone, Copy)]
-enum PushTo {
+pub(crate) enum PushTo {
     EveryoneExcept(Option<Uuid>),
     Only(Uuid),
+    /// 採買人；沒有採買人時改發給管理者。可略過某人（通常是回報人自己）
+    Handlers(Option<Uuid>),
 }
 
 /// 推播給對象的所有裝置，略過 App 正開在畫面上的裝置。
-fn spawn_push(state: AppState, to: PushTo, note: Notification, seq: i64) {
-    let (only, except) = match to {
-        PushTo::Only(id) => (Some(id), None),
-        PushTo::EveryoneExcept(id) => (None, id),
+pub(crate) fn spawn_push(state: AppState, to: PushTo, note: Notification, seq: i64) {
+    let (only, except, handlers) = match to {
+        PushTo::Only(id) => (Some(id), None, false),
+        PushTo::EveryoneExcept(id) => (None, id, false),
+        PushTo::Handlers(id) => (None, id, true),
     };
     tokio::spawn(async move {
         let devices: Result<Vec<(Uuid, String)>, _> = sqlx::query_as(
             "SELECT d.id, d.push_subscription FROM devices d JOIN users u ON u.id = d.user_id
              WHERE d.push_subscription IS NOT NULL AND d.revoked_at IS NULL AND u.disabled_at IS NULL
-               AND (?1 IS NULL OR u.id = ?1) AND u.id IS NOT ?2",
+               AND (?1 IS NULL OR u.id = ?1) AND u.id IS NOT ?2
+               AND (?3 = 0 OR u.role = 'buyer'
+                    OR (u.role = 'admin' AND NOT EXISTS (SELECT 1 FROM users b WHERE b.role = 'buyer' AND b.disabled_at IS NULL)))",
         )
         .bind(only)
         .bind(except)
+        .bind(handlers)
         .fetch_all(&state.db)
         .await;
         match devices {

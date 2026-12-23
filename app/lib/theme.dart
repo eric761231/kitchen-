@@ -28,6 +28,9 @@ const double kStateIconSize = 40;
 /// 對話中照片的最大寬度
 const double kPhotoBubbleWidth = 260;
 
+/// 通報卡片上的縮圖大小
+const double kTaskThumbSize = 72;
+
 /// 單一狀態的配色：前景（文字、圖示）＋底色（標籤背景）
 class StatusTone {
   const StatusTone(this.foreground, this.background);
@@ -46,19 +49,15 @@ class StatusColors extends ThemeExtension<StatusColors> {
   final StatusTone danger; // 過期／危險
 
   static StatusColors from(ColorScheme cs) => StatusColors(
-        pending: const StatusTone(Color(0xFF8A5300), Color(0xFFFFE8C7)),
-        ordered: StatusTone(cs.onSecondaryContainer, cs.secondaryContainer),
-        done: const StatusTone(Color(0xFF1B6B2F), Color(0xFFD5F0D9)),
-        danger: StatusTone(cs.onErrorContainer, cs.errorContainer),
-      );
+    pending: const StatusTone(Color(0xFF8A5300), Color(0xFFFFE8C7)),
+    ordered: StatusTone(cs.onSecondaryContainer, cs.secondaryContainer),
+    done: const StatusTone(Color(0xFF1B6B2F), Color(0xFFD5F0D9)),
+    danger: StatusTone(cs.onErrorContainer, cs.errorContainer),
+  );
 
   @override
-  StatusColors copyWith({StatusTone? pending, StatusTone? ordered, StatusTone? done, StatusTone? danger}) => StatusColors(
-        pending: pending ?? this.pending,
-        ordered: ordered ?? this.ordered,
-        done: done ?? this.done,
-        danger: danger ?? this.danger,
-      );
+  StatusColors copyWith({StatusTone? pending, StatusTone? ordered, StatusTone? done, StatusTone? danger}) =>
+      StatusColors(pending: pending ?? this.pending, ordered: ordered ?? this.ordered, done: done ?? this.done, danger: danger ?? this.danger);
 
   @override
   StatusColors lerp(ThemeExtension<StatusColors>? other, double t) => t < 0.5 ? this : (other as StatusColors? ?? this);
@@ -81,7 +80,10 @@ ThemeData buildTheme() {
       fillColor: cs.surfaceContainerHighest.withValues(alpha: 0.5),
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(Radii.md), borderSide: BorderSide.none),
       enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(Radii.md), borderSide: BorderSide.none),
-      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(Radii.md), borderSide: BorderSide(color: cs.primary, width: 2)),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(Radii.md),
+        borderSide: BorderSide(color: cs.primary, width: 2),
+      ),
       contentPadding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.md),
     ),
     filledButtonTheme: FilledButtonThemeData(
@@ -91,7 +93,10 @@ ThemeData buildTheme() {
       style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48), shape: shape),
     ),
     textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(minimumSize: const Size(48, 48))),
-    listTileTheme: const ListTileThemeData(contentPadding: EdgeInsets.symmetric(horizontal: Space.lg), minVerticalPadding: Space.md),
+    listTileTheme: const ListTileThemeData(
+      contentPadding: EdgeInsets.symmetric(horizontal: Space.lg),
+      minVerticalPadding: Space.md,
+    ),
     dialogTheme: DialogThemeData(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.lg))),
     snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
   );

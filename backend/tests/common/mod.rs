@@ -37,6 +37,7 @@ pub async fn setup() -> TestApp {
         bind_addr: "127.0.0.1:0".into(),
         cors_origin: None,
         web_dir: None,
+        internal_key: Some("test-internal-key-123456".into()),
         vapid_subject: "mailto:test@example.com".into(),
         allow_any_push_endpoint: true,
     };

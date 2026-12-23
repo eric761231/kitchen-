@@ -92,9 +92,7 @@ class _LoginPageState extends State<LoginPage> {
                       controller: _password,
                       obscureText: true,
                       autofillHints: [_firstTime ? AutofillHints.newPassword : AutofillHints.password],
-                      decoration: InputDecoration(
-                        labelText: _firstTime ? '設定密碼（至少 8 字）' : '密碼',
-                                      ),
+                      decoration: InputDecoration(labelText: _firstTime ? '設定密碼（至少 8 字）' : '密碼'),
                       onSubmitted: (_) => _submit(),
                     ),
                     const SizedBox(height: Space.md),
@@ -102,10 +100,7 @@ class _LoginPageState extends State<LoginPage> {
                       controller: _device,
                       decoration: const InputDecoration(labelText: '裝置名稱', helperText: '方便管理者辨識，例如「小明的 iPhone」'),
                     ),
-                    if (_error != null) ...[
-                      const SizedBox(height: Space.md),
-                      Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-                    ],
+                    if (_error != null) ...[const SizedBox(height: Space.md), Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error))],
                     const SizedBox(height: Space.xl),
                     FilledButton(
                       onPressed: _busy ? null : _submit,

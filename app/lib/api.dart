@@ -24,8 +24,7 @@ class ApiException implements Exception {
 
 class User {
   User({required this.id, required this.username, required this.displayName, required this.role});
-  factory User.fromJson(Map<String, dynamic> j) =>
-      User(id: j['id'], username: j['username'], displayName: j['display_name'], role: j['role']);
+  factory User.fromJson(Map<String, dynamic> j) => User(id: j['id'], username: j['username'], displayName: j['display_name'], role: j['role']);
   final String id;
   final String username;
   final String displayName;
@@ -116,29 +115,28 @@ class Session extends ChangeNotifier {
 
   /// 同時只跑一個續期請求，避免輪替後的舊 Token 被重複使用而觸發撤銷。
   Future<bool> _doRefresh() => _refreshing ??= () async {
-        try {
-          // 另一個分頁可能已經換過 Token；用舊的會被當成外洩而撤銷裝置
-          final prefs = await SharedPreferences.getInstance();
-          await prefs.reload();
-          _refresh = prefs.getString(_kRefresh);
-          if (_refresh == null) {
-            await _clear();
-            return false;
-          }
-          final res = await http.post(apiUri('/api/auth/refresh'),
-              headers: _baseHeaders, body: jsonEncode({'refresh_token': _refresh}));
-          if (res.statusCode == 401) {
-            await _clear();
-            return false;
-          }
-          await _store(_decode(res));
-          return true;
-        } catch (_) {
-          return false; // 網路錯誤：保留 Token，之後再試
-        } finally {
-          _refreshing = null;
-        }
-      }();
+    try {
+      // 另一個分頁可能已經換過 Token；用舊的會被當成外洩而撤銷裝置
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      _refresh = prefs.getString(_kRefresh);
+      if (_refresh == null) {
+        await _clear();
+        return false;
+      }
+      final res = await http.post(apiUri('/api/auth/refresh'), headers: _baseHeaders, body: jsonEncode({'refresh_token': _refresh}));
+      if (res.statusCode == 401) {
+        await _clear();
+        return false;
+      }
+      await _store(_decode(res));
+      return true;
+    } catch (_) {
+      return false; // 網路錯誤：保留 Token，之後再試
+    } finally {
+      _refreshing = null;
+    }
+  }();
 
   /// 帶 Token 呼叫 API；401 時續期一次再重試。
   Future<dynamic> send(String method, String path, {Object? body}) async =>
@@ -155,8 +153,13 @@ class Session extends ChangeNotifier {
     return res.bodyBytes;
   }
 
-  Future<http.Response> _request(String method, String path,
-      {List<int>? body, String contentType = 'application/json', Duration timeout = const Duration(seconds: 20)}) async {
+  Future<http.Response> _request(
+    String method,
+    String path, {
+    List<int>? body,
+    String contentType = 'application/json',
+    Duration timeout = const Duration(seconds: 20),
+  }) async {
     Future<http.Response> go() {
       final req = http.Request(method, apiUri(path));
       req.headers.addAll({..._baseHeaders, 'content-type': contentType});

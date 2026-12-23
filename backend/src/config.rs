@@ -16,6 +16,8 @@ pub struct Config {
     pub web_dir: Option<String>,
     /// 推播服務用來聯絡發送者的 `mailto:` 或 `https:` 網址（VAPID sub）
     pub vapid_subject: String,
+    /// 內部 API（n8n）金鑰；沒設定就停用內部 API。至少 16 字元
+    pub internal_key: Option<String>,
     /// 只供測試：允許把推播送到任意網址。不能由環境變數開啟
     pub allow_any_push_endpoint: bool,
 }
@@ -36,6 +38,10 @@ impl Config {
             .filter(|s| !s.is_empty())
             .or_else(|| cors_origin.clone().filter(|o| o.starts_with("https://")))
             .unwrap_or_else(|| "mailto:kitchen@example.com".into());
+        let internal_key = std::env::var("INTERNAL_KEY").ok().filter(|s| !s.is_empty());
+        if internal_key.as_ref().is_some_and(|k| k.len() < 16) {
+            bail!("INTERNAL_KEY 至少要 16 個字元");
+        }
         Ok(Self {
             database_path,
             media_dir,
@@ -43,6 +49,7 @@ impl Config {
             bind_addr,
             cors_origin,
             web_dir,
+            internal_key,
             vapid_subject,
             allow_any_push_endpoint: false,
         })

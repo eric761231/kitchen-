@@ -31,34 +31,32 @@ class MePage extends StatelessWidget {
         listenable: push,
         builder: (context, _) {
           final canToggle = push.status == PushStatus.on || push.status == PushStatus.off;
-          return ListView(children: [
-            ListTile(
-              leading: const CircleAvatar(child: Icon(Icons.person)),
-              title: Text(u.displayName),
-              subtitle: Text('${u.username}・${_roleNames[u.role] ?? u.role}'),
-            ),
-            const SizedBox(height: Space.lg),
-            SwitchListTile(
-              secondary: const Icon(Icons.notifications_outlined),
-              title: const Text('通知'),
-              subtitle: Text(_pushNotes[push.status]!),
-              value: push.status == PushStatus.on,
-              onChanged: !canToggle || push.busy ? null : (on) => runWithFeedback(context, on ? push.enable : push.disable, describe: describeError),
-            ),
-            if (push.status == PushStatus.on)
+          return ListView(
+            children: [
               ListTile(
-                leading: const Icon(Icons.send_to_mobile_outlined),
-                title: const Text('傳送測試通知'),
-                enabled: !push.busy,
-                onTap: () => runWithFeedback(context, push.test, success: '已送出，幾秒內會出現通知', describe: describeError),
+                leading: const CircleAvatar(child: Icon(Icons.person)),
+                title: Text(u.displayName),
+                subtitle: Text('${u.username}・${_roleNames[u.role] ?? u.role}'),
               ),
-            const SizedBox(height: Space.lg),
-            ListTile(
-              leading: const Icon(Icons.logout),
-              title: const Text('登出這台裝置'),
-              onTap: session.logout,
-            ),
-          ]);
+              const SizedBox(height: Space.lg),
+              SwitchListTile(
+                secondary: const Icon(Icons.notifications_outlined),
+                title: const Text('通知'),
+                subtitle: Text(_pushNotes[push.status]!),
+                value: push.status == PushStatus.on,
+                onChanged: !canToggle || push.busy ? null : (on) => runWithFeedback(context, on ? push.enable : push.disable, describe: describeError),
+              ),
+              if (push.status == PushStatus.on)
+                ListTile(
+                  leading: const Icon(Icons.send_to_mobile_outlined),
+                  title: const Text('傳送測試通知'),
+                  enabled: !push.busy,
+                  onTap: () => runWithFeedback(context, push.test, success: '已送出，幾秒內會出現通知', describe: describeError),
+                ),
+              const SizedBox(height: Space.lg),
+              ListTile(leading: const Icon(Icons.logout), title: const Text('登出這台裝置'), onTap: session.logout),
+            ],
+          );
         },
       ),
     );

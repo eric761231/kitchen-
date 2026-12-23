@@ -11,6 +11,50 @@ class ChatImage {
   String get thumbPath => '$path?thumb=true';
 }
 
+/// 缺貨通報
+class SupplyTask {
+  SupplyTask({
+    required this.id,
+    required this.item,
+    required this.status,
+    required this.reporterId,
+    required this.reporterName,
+    required this.createdAt,
+    required this.updatedAt,
+    this.image,
+    this.handlerName,
+    this.updatedBy,
+  });
+
+  factory SupplyTask.fromJson(Map<String, dynamic> j) => SupplyTask(
+    id: j['id'] as String,
+    item: j['item'] as String,
+    status: j['status'] as String,
+    reporterId: j['reporter_id'] as String,
+    reporterName: j['reporter_name'] as String,
+    createdAt: DateTime.parse(j['created_at'] as String).toLocal(),
+    updatedAt: DateTime.parse(j['updated_at'] as String).toLocal(),
+    image: j['image_id'] == null ? null : ChatImage(j['image_id'] as String, j['image_width'] as int, j['image_height'] as int),
+    handlerName: j['handler_name'] as String?,
+    updatedBy: j['updated_by'] as String?,
+  );
+
+  final String id;
+  final String item;
+
+  /// pending（待處理）／ordered（已叫貨）／arrived（已到貨）
+  final String status;
+  final String reporterId;
+  final String reporterName;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  final ChatImage? image;
+  final String? handlerName;
+  final String? updatedBy;
+
+  bool get isOpen => status != 'arrived';
+}
+
 class ChatMessage {
   ChatMessage({
     required this.seq,
@@ -20,19 +64,21 @@ class ChatMessage {
     required this.body,
     required this.createdAt,
     this.image,
+    this.task,
     this.upload,
     this.error,
   });
 
   factory ChatMessage.fromJson(Map<String, dynamic> j) => ChatMessage(
-        seq: j['seq'] as int,
-        clientId: j['client_id'] as String?,
-        senderId: j['sender_id'] as String?,
-        senderName: j['sender_name'] as String,
-        body: j['body'] as String,
-        createdAt: DateTime.parse(j['created_at'] as String).toLocal(),
-        image: j['image_id'] == null ? null : ChatImage(j['image_id'] as String, j['image_width'] as int, j['image_height'] as int),
-      );
+    seq: j['seq'] as int,
+    clientId: j['client_id'] as String?,
+    senderId: j['sender_id'] as String?,
+    senderName: j['sender_name'] as String,
+    body: j['body'] as String,
+    createdAt: DateTime.parse(j['created_at'] as String).toLocal(),
+    image: j['image_id'] == null ? null : ChatImage(j['image_id'] as String, j['image_width'] as int, j['image_height'] as int),
+    task: j['task'] == null ? null : SupplyTask.fromJson(j['task'] as Map<String, dynamic>),
+  );
 
   /// null 代表還沒送達伺服器
   final int? seq;
@@ -44,6 +90,9 @@ class ChatMessage {
   final String body;
   final DateTime createdAt;
   final ChatImage? image;
+
+  /// 小助手的缺貨通報卡片；狀態以 [ChatStore.tasks] 為準（會即時更新）
+  final SupplyTask? task;
 
   /// 等待上傳的照片內容
   final Uint8List? upload;

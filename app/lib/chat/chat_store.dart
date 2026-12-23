@@ -45,6 +45,7 @@ class ChatStore extends ChangeNotifier with WidgetsBindingObserver {
 
   /// 同步聊天室清單期間收到的事件，等清單套用後再處理，避免未讀數被舊資料蓋掉
   final List<Map<String, dynamic>> _held = [];
+
   /// 對話是否正顯示在畫面上（聊天分頁被選取）
   bool _reading = false;
 
@@ -199,7 +200,7 @@ class ChatStore extends ChangeNotifier with WidgetsBindingObserver {
         final raw = e['message'] as Map<String, dynamic>;
         final r = room(raw['room_id'] as String);
         if (r == null) return;
-        final m = ChatMessage.fromJson(raw);
+        final m = _msg(raw);
         if (r.loaded) {
           _deliver(r, m);
           if (!r.catchingUp) r.synced = max(r.synced, m.seq!);
@@ -209,6 +210,8 @@ class ChatStore extends ChangeNotifier with WidgetsBindingObserver {
           if (m.senderId != me) r.unread++;
         }
         _markActiveRead();
+      case 'task':
+        _putTask(SupplyTask.fromJson(e['task'] as Map<String, dynamic>));
       case 'read':
         final r = room(e['room_id'] as String);
         if (r == null) return;
@@ -226,9 +229,7 @@ class ChatStore extends ChangeNotifier with WidgetsBindingObserver {
     _syncing = true;
     try {
       final list = await _session.send('GET', '/api/rooms') as List<dynamic>;
-      rooms = [
-        for (final j in list.cast<Map<String, dynamic>>()) _mergeRoom(j),
-      ];
+      rooms = [for (final j in list.cast<Map<String, dynamic>>()) _mergeRoom(j)];
       roomsError = null;
     } catch (e) {
       roomsError = describeError(e);
@@ -239,6 +240,7 @@ class ChatStore extends ChangeNotifier with WidgetsBindingObserver {
     _held.clear();
     held.forEach(_apply);
     _changed();
+    unawaited(loadTasks());
     for (final r in rooms) {
       if (r.loaded) unawaited(_catchUp(r));
       for (final m in List.of(r.outbox)) {
@@ -260,14 +262,97 @@ class ChatStore extends ChangeNotifier with WidgetsBindingObserver {
     return r;
   }
 
+  // ---------- 缺貨通報 ----------
+
+  static const _fallbackItems = ['餐巾紙', '擦手紙', '酒精'];
+
+  /// 通報（含最近完成的），以 id 為鍵；卡片、待辦、回報頁都從這裡讀
+  final Map<String, SupplyTask> tasks = {};
+  List<String> supplyItems = _fallbackItems;
+  bool tasksLoaded = false;
+  String? tasksError;
+
+  bool get isHandler => const ['buyer', 'admin'].contains(_session.user?.role);
+
+  /// 未結案，急迫的在前（待處理比已叫貨急，同狀態等越久越急）
+  List<SupplyTask> get openTasks => tasks.values.where((t) => t.isOpen).toList()
+    ..sort((a, b) {
+      final byStatus = (a.status == 'pending' ? 0 : 1).compareTo(b.status == 'pending' ? 0 : 1);
+      return byStatus != 0 ? byStatus : a.createdAt.compareTo(b.createdAt);
+    });
+
+  /// 最近 7 天完成的（與伺服器待辦清單的保留期一致；更早的只留在對話裡）
+  List<SupplyTask> get recentDoneTasks {
+    final cutoff = DateTime.now().subtract(const Duration(days: 7));
+    return tasks.values.where((t) => !t.isOpen && t.updatedAt.isAfter(cutoff)).toList()..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+  }
+
+  /// 這個品項目前未結案的通報
+  SupplyTask? openTaskFor(String item) => tasks.values.where((t) => t.isOpen && t.item == item).firstOrNull;
+
+  /// 剪掉過舊的資料：只保留較新的版本，避免晚到的舊事件蓋掉新狀態
+  void _putTask(SupplyTask t) {
+    final old = tasks[t.id];
+    if (old == null || !t.updatedAt.isBefore(old.updatedAt)) tasks[t.id] = t;
+    _changed();
+  }
+
+  ChatMessage _msg(Map<String, dynamic> json) {
+    final m = ChatMessage.fromJson(json);
+    if (m.task != null) _putTask(m.task!);
+    return m;
+  }
+
+  Future<void> loadTasks() async {
+    try {
+      final res = await _session.send('GET', '/api/tasks') as Map<String, dynamic>;
+      final list = [for (final j in res['tasks'] as List<dynamic>) SupplyTask.fromJson(j as Map<String, dynamic>)];
+      supplyItems = [for (final i in res['items'] as List<dynamic>) i as String];
+      list.forEach(_putTask);
+      tasksError = null;
+      tasksLoaded = true;
+    } catch (e) {
+      tasksError = describeError(e);
+    }
+    _changed();
+  }
+
+  /// 回報缺貨。同一品項已有通報時伺服器會拒絕，並說明目前狀態。
+  Future<SupplyTask> reportSupply(String item, Uint8List photo) async {
+    try {
+      final res = await _session.upload('/api/supplies/${Uri.encodeComponent(item)}/report', photo);
+      final t = SupplyTask.fromJson(res as Map<String, dynamic>);
+      _putTask(t);
+      return t;
+    } on ApiException catch (e) {
+      if (e.status == 409) unawaited(loadTasks()); // 別人剛通報了：更新畫面讓使用者看到進度
+      rethrow;
+    }
+  }
+
+  /// 採買人推進一步：待處理 → 已叫貨 → 已到貨。
+  Future<SupplyTask> advanceTask(SupplyTask t) => _transition(t, t.status == 'pending' ? 'ordered' : 'arrived');
+
+  Future<SupplyTask> undoTask(SupplyTask t) => _transition(t, 'undo');
+
+  Future<SupplyTask> _transition(SupplyTask t, String action) async {
+    try {
+      final res = await _session.send('POST', '/api/tasks/${t.id}/$action');
+      final updated = SupplyTask.fromJson(res as Map<String, dynamic>);
+      // 復原後的 updatedAt 是新的，會正常覆蓋
+      _putTask(updated);
+      return updated;
+    } on ApiException catch (e) {
+      if (e.status == 409) unawaited(loadTasks()); // 別人先按了：換成最新狀態
+      rethrow;
+    }
+  }
+
   // ---------- 讀取訊息 ----------
 
   Future<({List<ChatMessage> messages, bool hasMore})> _fetch(ChatRoom r, String query) async {
     final page = await _session.send('GET', '/api/rooms/${r.id}/messages$query') as Map<String, dynamic>;
-    return (
-      messages: [for (final m in page['messages'] as List<dynamic>) ChatMessage.fromJson(m as Map<String, dynamic>)],
-      hasMore: page['has_more'] as bool,
-    );
+    return (messages: [for (final m in page['messages'] as List<dynamic>) _msg(m as Map<String, dynamic>)], hasMore: page['has_more'] as bool);
   }
 
   /// 第一次打開對話：載入最新一頁。
@@ -385,7 +470,7 @@ class ChatStore extends ChangeNotifier with WidgetsBindingObserver {
       final res = upload == null
           ? await _session.send('POST', '/api/rooms/${r.id}/messages', body: {'client_id': m.clientId, 'body': m.body})
           : await _session.upload('/api/rooms/${r.id}/images?client_id=${m.clientId}', upload);
-      _deliver(r, ChatMessage.fromJson(res as Map<String, dynamic>));
+      _deliver(r, _msg(res as Map<String, dynamic>));
     } catch (e) {
       m.error = describeError(e);
     }
