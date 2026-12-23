@@ -37,20 +37,31 @@ class ExpiryChip extends StatelessWidget {
       _ when d <= 3 => (colors.pending, Icons.schedule, '$d天後到期'),
       _ => (colors.done, Icons.check_circle_outline, '$d天後到期'),
     };
-    return DecoratedBox(
-      decoration: BoxDecoration(color: tone.background, borderRadius: BorderRadius.circular(Radii.sm)),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: Space.sm, vertical: Space.xs),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: Space.lg, color: tone.foreground),
-            const SizedBox(width: Space.xs),
-            Text(
-              label,
-              style: Theme.of(context).textTheme.labelMedium?.copyWith(color: tone.foreground, fontWeight: FontWeight.w600),
+    // 圖示為主：只留一個簡短數字，完整說明放在 tooltip／語意標籤
+    final short = (item.status == 'active' || item.status == 'review') && d != null ? '${d.abs()}天' : null;
+    return Tooltip(
+      message: label,
+      child: Semantics(
+        label: label,
+        excludeSemantics: true,
+        child: DecoratedBox(
+          decoration: BoxDecoration(color: tone.background, borderRadius: BorderRadius.circular(Radii.sm)),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Space.sm, vertical: Space.xs),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: Space.lg, color: tone.foreground),
+                if (short != null) ...[
+                  const SizedBox(width: Space.xs),
+                  Text(
+                    short,
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(color: tone.foreground, fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -190,37 +201,47 @@ class FridgeCard extends StatelessWidget {
               ),
               if (i.isOpen) ...[
                 const SizedBox(height: Space.md),
-                if (canManage) ...[
-                  FilledButton(
-                    onPressed: () => _run(
-                      context,
-                      () => store.takeItem(i),
-                      done: (_) => '已標記為拿走「${i.name}」',
-                      undo: (u) => SnackBarAction(label: '復原', onPressed: () => _run(context, () => store.undoTake(u))),
+                if (canManage)
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      IconButton(
+                        tooltip: '丟掉',
+                        style: IconButton.styleFrom(foregroundColor: theme.colorScheme.error),
+                        onPressed: () => _discard(context, i),
+                        icon: const Icon(Icons.delete_outline),
+                      ),
+                      if (i.status == 'review')
+                        IconButton(
+                          tooltip: '補上到期日',
+                          onPressed: () async {
+                            await showRegisterSheet(context, store, item: i);
+                          },
+                          icon: const Icon(Icons.edit_calendar_outlined),
+                        )
+                      else
+                        IconButton(tooltip: '保留到…', onPressed: () => _keep(context, i), icon: const Icon(Icons.event_repeat_outlined)),
+                      IconButton.filled(
+                        tooltip: '我拿走了',
+                        onPressed: () => _run(
+                          context,
+                          () => store.takeItem(i),
+                          done: (_) => '已標記為拿走「${i.name}」',
+                          undo: (u) => SnackBarAction(label: '復原', onPressed: () => _run(context, () => store.undoTake(u))),
+                        ),
+                        icon: const Icon(Icons.shopping_basket_outlined),
+                      ),
+                    ],
+                  )
+                else if (canDiscardOthers)
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: IconButton.filled(
+                      tooltip: '已過期，丟掉',
+                      style: IconButton.styleFrom(backgroundColor: theme.colorScheme.error, foregroundColor: theme.colorScheme.onError),
+                      onPressed: () => _discard(context, i),
+                      icon: const Icon(Icons.delete_outline),
                     ),
-                    child: const Text('我拿走了'),
-                  ),
-                  const SizedBox(height: Space.sm),
-                  if (i.status == 'review')
-                    OutlinedButton(
-                      onPressed: () async {
-                        await showRegisterSheet(context, store, item: i);
-                      },
-                      child: const Text('補上到期日'),
-                    )
-                  else
-                    OutlinedButton(onPressed: () => _keep(context, i), child: const Text('保留到…')),
-                  const SizedBox(height: Space.sm),
-                  TextButton(
-                    style: TextButton.styleFrom(foregroundColor: theme.colorScheme.error),
-                    onPressed: () => _discard(context, i),
-                    child: const Text('丟掉'),
-                  ),
-                ] else if (canDiscardOthers)
-                  FilledButton(
-                    style: FilledButton.styleFrom(backgroundColor: theme.colorScheme.error, foregroundColor: theme.colorScheme.onError),
-                    onPressed: () => _discard(context, i),
-                    child: const Text('已過期，丟掉'),
                   )
                 else
                   Text('物主：${i.ownerName}', style: muted),

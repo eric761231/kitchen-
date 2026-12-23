@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 
@@ -11,6 +12,7 @@ import 'calendar_page.dart';
 import 'chat_page.dart';
 import 'fridge_page.dart';
 import 'settings_page.dart';
+import 'widgets.dart';
 import 'report_page.dart';
 import 'todo_page.dart';
 
@@ -88,6 +90,12 @@ class _HomePageState extends State<HomePage> {
         return Scaffold(
           key: _scaffold,
           appBar: AppBar(
+            flexibleSpace: ClipRect(
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                child: ColoredBox(color: kInk.withValues(alpha: 0.9)),
+              ),
+            ),
             leading: Tooltip(
               message: '選單',
               child: IconButton(
@@ -138,7 +146,7 @@ class _HomePageState extends State<HomePage> {
                     margin: const EdgeInsets.only(bottom: Space.sm),
                     child: Row(
                       children: [
-                        Icon(Icons.ramen_dining, size: Space.xxl, color: cs.onPrimary),
+                        Icon(Icons.ramen_dining, size: Space.xxl, color: cs.secondary),
                         const SizedBox(width: Space.md),
                         Expanded(
                           child: Column(
@@ -161,17 +169,19 @@ class _HomePageState extends State<HomePage> {
                 ),
             ],
           ),
-          body: SafeArea(
-            child: IndexedStack(
-              index: _index,
-              children: [
-                ChatView(store: _store, push: _push),
-                FridgePage(store: _store),
-                ReportPage(store: _store),
-                CalendarPage(session: widget.session),
-                TodoPage(store: _store),
-                SettingsPage(session: widget.session, push: _push),
-              ],
+          body: GlassBackdrop(
+            child: SafeArea(
+              child: IndexedStack(
+                index: _index,
+                children: [
+                  ChatView(store: _store, push: _push),
+                  FridgePage(store: _store),
+                  ReportPage(store: _store),
+                  CalendarPage(session: widget.session),
+                  TodoPage(store: _store),
+                  SettingsPage(session: widget.session, push: _push),
+                ],
+              ),
             ),
           ),
         );

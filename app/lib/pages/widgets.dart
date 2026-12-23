@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 
@@ -258,8 +259,8 @@ class AccentCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      clipBehavior: Clip.antiAlias,
+    return GlassBox(
+      radius: Radii.lg,
       child: InkWell(
         onTap: onTap,
         child: IntrinsicHeight(
@@ -298,20 +299,13 @@ class StatTile extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: Space.md),
               child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Icon(icon, size: Space.xl, color: tone.foreground),
                   const SizedBox(width: Space.sm),
                   Text(
                     '$value',
                     style: theme.textTheme.headlineSmall?.copyWith(color: tone.foreground, fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(width: Space.xs),
-                  Flexible(
-                    child: Text(
-                      label,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelMedium?.copyWith(color: tone.foreground),
-                    ),
                   ),
                 ],
               ),
@@ -336,4 +330,71 @@ class StatBand extends StatelessWidget {
       ],
     );
   }
+}
+
+/// 毛玻璃：背景模糊＋半透明白＋亮邊線。用在卡片、氣泡
+class GlassBox extends StatelessWidget {
+  const GlassBox({super.key, required this.child, this.radius = Radii.lg, this.tint, this.border = true});
+  final Widget child;
+  final double radius;
+  final Color? tint;
+  final bool border;
+
+  @override
+  Widget build(BuildContext context) {
+    final r = BorderRadius.circular(radius);
+    return ClipRRect(
+      borderRadius: r,
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+        child: Material(
+          color: tint ?? Colors.white.withValues(alpha: 0.5),
+          shape: RoundedRectangleBorder(
+            borderRadius: r,
+            side: border ? BorderSide(color: Colors.white.withValues(alpha: 0.75)) : BorderSide.none,
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
+/// 全頁背景：淺灰漸層加兩團柔光，讓毛玻璃有東西可以模糊
+class GlassBackdrop extends StatelessWidget {
+  const GlassBackdrop({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        const DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFFF1F2F4), Color(0xFFD9DBE0)]),
+          ),
+        ),
+        Positioned(top: -80, right: -60, child: _Glow(color: kBrandOrange.withValues(alpha: 0.22), size: 260)),
+        Positioned(bottom: 80, left: -90, child: _Glow(color: const Color(0xFF16171A).withValues(alpha: 0.16), size: 300)),
+        child,
+      ],
+    );
+  }
+}
+
+class _Glow extends StatelessWidget {
+  const _Glow({required this.color, required this.size});
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: size,
+    child: DecoratedBox(
+      decoration: BoxDecoration(shape: BoxShape.circle, color: color),
+      child: BackdropFilter(filter: ImageFilter.blur(sigmaX: 60, sigmaY: 60), child: const SizedBox.expand()),
+    ),
+  );
 }

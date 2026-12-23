@@ -24,20 +24,17 @@ class StatusChip extends StatelessWidget {
       'ordered' => colors.ordered,
       _ => colors.done,
     };
-    return DecoratedBox(
-      decoration: BoxDecoration(color: tone.background, borderRadius: BorderRadius.circular(Radii.sm)),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: Space.sm, vertical: Space.xs),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(_statusIcons[status], size: Space.lg, color: tone.foreground),
-            const SizedBox(width: Space.xs),
-            Text(
-              statusLabel(status),
-              style: Theme.of(context).textTheme.labelMedium?.copyWith(color: tone.foreground, fontWeight: FontWeight.w600),
-            ),
-          ],
+    return Tooltip(
+      message: statusLabel(status),
+      child: Semantics(
+        label: statusLabel(status),
+        excludeSemantics: true,
+        child: DecoratedBox(
+          decoration: BoxDecoration(color: tone.background, borderRadius: BorderRadius.circular(Radii.sm)),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Space.sm, vertical: Space.xs),
+            child: Icon(_statusIcons[status], size: Space.lg, color: tone.foreground),
+          ),
         ),
       ),
     );
@@ -153,7 +150,7 @@ class TaskCard extends StatelessWidget {
                         const SizedBox(height: Space.xs),
                         StatusChip(status: t.status),
                         const SizedBox(height: Space.xs),
-                        Text('${t.reporterName}回報・${ago(t.createdAt)}', style: muted),
+                        Text('${t.reporterName}・${ago(t.createdAt)}', style: muted),
                         if (t.status != 'pending') Text(t.status == 'ordered' ? '${t.handlerName ?? '採買'}已叫貨' : '${ago(t.updatedAt)}到貨', style: muted),
                       ],
                     ),
@@ -163,9 +160,22 @@ class TaskCard extends StatelessWidget {
               if (t.isOpen) ...[
                 const SizedBox(height: Space.md),
                 if (store.isHandler)
-                  FilledButton(onPressed: () => _advance(context, t), child: Text(action))
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: IconButton.filled(
+                      tooltip: action,
+                      onPressed: () => _advance(context, t),
+                      icon: Icon(t.status == 'pending' ? Icons.local_shipping_outlined : Icons.inventory_outlined),
+                    ),
+                  )
                 else
-                  Text(t.status == 'pending' ? '等採買人員處理' : '採買人員已叫貨，到貨後會通知', style: muted),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: Tooltip(
+                      message: t.status == 'pending' ? '等採買人員處理' : '採買人員已叫貨，到貨後會通知',
+                      child: Icon(t.status == 'pending' ? Icons.hourglass_empty : Icons.local_shipping_outlined, color: theme.colorScheme.onSurfaceVariant),
+                    ),
+                  ),
               ],
             ],
           ),

@@ -1,3 +1,5 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -266,7 +268,7 @@ class _Bubble extends StatelessWidget {
         ? (cs.primary, cs.onPrimary)
         : assistant
         ? (cs.tertiaryContainer, cs.onTertiaryContainer)
-        : (cs.surfaceContainerLowest, cs.onSurface);
+        : (Colors.white.withValues(alpha: 0.5), cs.onSurface);
     // 不對稱圓角：靠發話者那一側的下角收小，像對話框的尖角
     final radius = BorderRadius.only(
       topLeft: const Radius.circular(Radii.lg),
@@ -313,12 +315,10 @@ class _Bubble extends StatelessWidget {
                           ? FridgeCard(store: store, item: message.fridgeItem!)
                           : message.image != null || message.upload != null
                           ? PhotoBubble(store: store, message: message)
-                          : DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: background,
-                                borderRadius: radius,
-                                border: mine || assistant ? null : Border.all(color: cs.outlineVariant),
-                              ),
+                          : _Glass(
+                              glass: !mine && !assistant,
+                              color: background,
+                              radius: radius,
                               child: Padding(
                                 padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: Space.sm),
                                 child: Text(message.body, style: theme.textTheme.bodyLarge?.copyWith(color: foreground)),
@@ -397,6 +397,32 @@ class _PushPrompt extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// 別人的氣泡用毛玻璃，自己的深黑實心
+class _Glass extends StatelessWidget {
+  const _Glass({required this.glass, required this.color, required this.radius, required this.child});
+  final bool glass;
+  final Color color;
+  final BorderRadius radius;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final box = DecoratedBox(
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: radius,
+        border: glass ? Border.all(color: Colors.white.withValues(alpha: 0.75)) : null,
+      ),
+      child: child,
+    );
+    if (!glass) return box;
+    return ClipRRect(
+      borderRadius: radius,
+      child: BackdropFilter(filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14), child: box),
     );
   }
 }

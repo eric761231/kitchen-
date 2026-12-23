@@ -21,6 +21,7 @@ abstract final class Radii {
 }
 
 /// 品牌主色（暖橘）
+const Color kInk = Color(0xFF16171A); // 深黑：主色
 const Color kBrandOrange = Color(0xFFC94F22);
 
 /// 內容最大寬度（桌機寬螢幕時置中）
@@ -83,27 +84,27 @@ extension ThemeTokens on BuildContext {
 ThemeData buildTheme() {
   // 品牌色：暖橘（食慾）為主、青綠為輔、芥末黃點綴；背景是暖米白，卡片純白，扁平無陰影
   final cs = ColorScheme.fromSeed(seedColor: kBrandOrange).copyWith(
-    primary: kBrandOrange,
+    primary: kInk,
     onPrimary: Colors.white,
-    primaryContainer: const Color(0xFFFFE1D3),
-    onPrimaryContainer: const Color(0xFF5A1F08),
-    secondary: const Color(0xFF1F7A6D),
+    primaryContainer: const Color(0xFFE3E4E7),
+    onPrimaryContainer: kInk,
+    secondary: kBrandOrange,
     onSecondary: Colors.white,
-    secondaryContainer: const Color(0xFFD3EEE8),
-    onSecondaryContainer: const Color(0xFF0B3D36),
+    secondaryContainer: const Color(0xFFFFE1D3),
+    onSecondaryContainer: const Color(0xFF5A1F08),
     tertiary: const Color(0xFF8A6A00),
     tertiaryContainer: const Color(0xFFFCEBB0),
     onTertiaryContainer: const Color(0xFF3F3000),
-    surface: const Color(0xFFFBF6F0),
-    onSurface: const Color(0xFF2B2622),
-    onSurfaceVariant: const Color(0xFF6B625A),
-    surfaceContainerLowest: Colors.white,
-    surfaceContainerLow: const Color(0xFFF6F0E9),
-    surfaceContainer: const Color(0xFFF1EAE1),
-    surfaceContainerHigh: const Color(0xFFEBE3D8),
-    surfaceContainerHighest: const Color(0xFFE4DBCF),
-    outline: const Color(0xFF9C9188),
-    outlineVariant: const Color(0xFFE0D6CA),
+    surface: const Color(0xFFE9EAED),
+    onSurface: const Color(0xFF17181A),
+    onSurfaceVariant: const Color(0xFF5E6168),
+    surfaceContainerLowest: const Color(0xFFF6F7F8),
+    surfaceContainerLow: const Color(0xFFEFF0F2),
+    surfaceContainer: const Color(0xFFE6E7EA),
+    surfaceContainerHigh: const Color(0xFFDDDEE2),
+    surfaceContainerHighest: const Color(0xFFD3D5DA),
+    outline: const Color(0xFF8B8F97),
+    outlineVariant: const Color(0xFFD0D2D8),
   );
   final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.md));
   final bigShape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.lg));
@@ -142,10 +143,10 @@ ThemeData buildTheme() {
     // 卡片：白底＋細邊線，浮在淡色背景上
     cardTheme: CardThemeData(
       elevation: 0,
-      color: cs.surfaceContainerLowest,
+      color: Colors.white.withValues(alpha: 0.55),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(Radii.lg),
-        side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6)),
+        side: BorderSide(color: Colors.white.withValues(alpha: 0.7)),
       ),
       margin: EdgeInsets.zero,
     ),
