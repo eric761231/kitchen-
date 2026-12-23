@@ -55,7 +55,7 @@ class _CalendarPageState extends State<CalendarPage> {
               icon: Tooltip(message: '月曆', child: Icon(Icons.calendar_month_outlined)),
             ),
             Tab(
-              icon: Tooltip(message: '點心', child: Icon(Icons.cake_outlined)),
+              icon: Tooltip(message: '點心', child: Icon(Icons.local_dining_outlined)),
             ),
           ],
         ),
@@ -261,7 +261,7 @@ class _Cell extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         if (mine != null) Icon(Icons.person_off_outlined, size: Space.lg, color: colors.pending.foreground),
-                        if (snack != null) Icon(Icons.cake, size: Space.lg, color: theme.colorScheme.tertiary),
+                        if (snack != null) Icon(Icons.local_dining, size: Space.lg, color: theme.colorScheme.tertiary),
                       ],
                     ),
                   ),
@@ -303,7 +303,7 @@ class _Legend extends StatelessWidget {
         ),
         item(Text('4/5', style: style?.copyWith(fontWeight: FontWeight.w700)), '在班人數／全部人數'),
         item(Icon(Icons.person_off_outlined, size: Space.lg, color: context.status.pending.foreground), '你休假'),
-        item(Icon(Icons.cake, size: Space.lg, color: theme.colorScheme.tertiary), '點心日'),
+        item(Icon(Icons.local_dining, size: Space.lg, color: theme.colorScheme.tertiary), '點心日'),
       ],
     );
   }
@@ -369,7 +369,7 @@ class _SnackTab extends StatelessWidget {
                 padding: const EdgeInsets.all(Space.xl),
                 child: Column(
                   children: [
-                    Icon(Icons.cake_outlined, size: kStateIconSize, color: theme.colorScheme.onSurfaceVariant),
+                    Icon(Icons.local_dining_outlined, size: kStateIconSize, color: theme.colorScheme.onSurfaceVariant),
                     const SizedBox(height: Space.sm),
                     Text('還沒有人安排點心', style: muted),
                   ],
@@ -510,7 +510,7 @@ Future<void> _cancelSnack(BuildContext context, CalendarStore store, SnackDay sn
   final ok = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
-      icon: const Icon(Icons.cake_outlined),
+      icon: const Icon(Icons.local_dining_outlined),
       title: Text('取消 ${snack.day.md} 的點心？'),
       content: Text('「${snack.item}」會從月曆移除，這天可以讓別人提供。'),
       actions: [

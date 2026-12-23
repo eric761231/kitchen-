@@ -191,7 +191,7 @@ class _DaySheet extends StatelessWidget {
                 alignment: Alignment.centerLeft,
                 child: TextButton.icon(
                   onPressed: () => showSnackSheet(context, store, date),
-                  icon: const Icon(Icons.cake_outlined),
+                  icon: const Icon(Icons.local_dining_outlined),
                   label: const Text('我來提供點心'),
                 ),
               ),
@@ -203,7 +203,7 @@ class _DaySheet extends StatelessWidget {
                   children: [
                     DecoratedBox(
                       decoration: BoxDecoration(color: theme.colorScheme.tertiaryContainer, shape: BoxShape.circle),
-                      child: SizedBox.square(dimension: 44, child: Icon(Icons.cake_outlined, color: theme.colorScheme.onTertiaryContainer)),
+                      child: SizedBox.square(dimension: 44, child: Icon(Icons.local_dining_outlined, color: theme.colorScheme.onTertiaryContainer)),
                     ),
                     const SizedBox(width: Space.md),
                     Expanded(
