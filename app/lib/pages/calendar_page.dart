@@ -108,7 +108,7 @@ class _MonthTab extends StatelessWidget {
               ),
             ),
             const SizedBox(height: Space.xl),
-            Card(
+            DarkCard(
               child: Padding(
                 padding: const EdgeInsets.all(Space.md),
                 child: Column(
@@ -117,7 +117,7 @@ class _MonthTab extends StatelessWidget {
                       children: [
                         IconButton(tooltip: '上個月', onPressed: () => onMove(-1), icon: const Icon(Icons.chevron_left)),
                         Expanded(
-                          child: Text('${month.year} 年 ${month.month} 月', style: theme.textTheme.titleMedium, textAlign: TextAlign.center),
+                          child: Text('${month.year} 年 ${month.month} 月', style: darkCardTheme(theme).textTheme.titleMedium, textAlign: TextAlign.center),
                         ),
                         IconButton(tooltip: '下個月', onPressed: () => onMove(1), icon: const Icon(Icons.chevron_right)),
                       ],
@@ -128,7 +128,11 @@ class _MonthTab extends StatelessWidget {
                         padding: const EdgeInsets.only(bottom: Space.sm),
                         child: Text('目前顯示的可能不是最新的：${store.error}', style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.error)),
                       ),
-                    _Grid(month: month, days: days, me: store.me, staff: store.staff(month) ?? 0, onTap: (d) => showDaySheet(context, store, d.date)),
+                    // 日期格子用原本的淺色主題，深灰卡片上才有對比
+                    Theme(
+                      data: theme,
+                      child: _Grid(month: month, days: days, me: store.me, staff: store.staff(month) ?? 0, onTap: (d) => showDaySheet(context, store, d.date)),
+                    ),
                   ],
                 ),
               ),
@@ -412,11 +416,11 @@ class _SuggestionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final theme = darkCardTheme(Theme.of(context));
     final colors = context.status;
     final full = s.present == s.staff;
-    return Card(
-      color: best ? theme.colorScheme.primaryContainer.withValues(alpha: 0.35) : null,
+    return DarkCard(
+      color: best ? const Color(0xFF3A3D44) : null,
       child: Padding(
         padding: const EdgeInsets.all(Space.md),
         child: Row(
@@ -466,7 +470,12 @@ class _SuggestionCard extends StatelessWidget {
                 ],
               ),
             ),
-            IconButton.filled(tooltip: '提供這天的點心', onPressed: () => showSnackSheet(context, store, s.date), icon: const Icon(Icons.add)),
+            IconButton.filled(
+              tooltip: '提供這天的點心',
+              style: IconButton.styleFrom(backgroundColor: kCursorCream, foregroundColor: kInk),
+              onPressed: () => showSnackSheet(context, store, s.date),
+              icon: const Icon(Icons.add),
+            ),
           ],
         ),
       ),

@@ -93,6 +93,7 @@ class _DaySheet extends StatelessWidget {
     builder: (context, _) {
       final theme = Theme.of(context);
       final muted = theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+      final dk = darkCardTheme(theme);
       final day = store.day(date);
       if (day == null) return const SizedBox.shrink();
       final future = !date.isBefore(today());
@@ -196,23 +197,26 @@ class _DaySheet extends StatelessWidget {
                 ),
               ),
           ] else
-            Card(
+            DarkCard(
               child: Padding(
                 padding: const EdgeInsets.all(Space.md),
                 child: Row(
                   children: [
                     DecoratedBox(
-                      decoration: BoxDecoration(color: theme.colorScheme.tertiaryContainer, shape: BoxShape.circle),
-                      child: SizedBox.square(dimension: 44, child: Icon(Icons.local_dining_outlined, color: theme.colorScheme.onTertiaryContainer)),
+                      decoration: BoxDecoration(color: dk.colorScheme.tertiaryContainer, shape: BoxShape.circle),
+                      child: SizedBox.square(dimension: 44, child: Icon(Icons.local_dining_outlined, color: dk.colorScheme.onTertiaryContainer)),
                     ),
                     const SizedBox(width: Space.md),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(snack.item, style: theme.textTheme.titleMedium),
-                          Text('${snack.providerId == store.me ? '你' : snack.providerName}提供', style: muted),
-                          if (snack.providerAway) Text('提供者這天休假', style: theme.textTheme.labelMedium?.copyWith(color: context.status.danger.foreground)),
+                          Text(snack.item, style: dk.textTheme.titleMedium),
+                          Text(
+                            '${snack.providerId == store.me ? '你' : snack.providerName}提供',
+                            style: dk.textTheme.bodyMedium?.copyWith(color: dk.colorScheme.onSurfaceVariant),
+                          ),
+                          if (snack.providerAway) Text('提供者這天休假', style: dk.textTheme.labelMedium?.copyWith(color: context.status.danger.foreground)),
                         ],
                       ),
                     ),
@@ -425,7 +429,7 @@ class _SnackSheetState extends State<_SnackSheet> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final muted = theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+    final dk = darkCardTheme(theme);
     final presence = widget.store.presenceOn(widget.date);
     final name = widget.store.members.where((m) => m.id == widget.store.me).firstOrNull?.name ?? '你';
     final picked = _picked;
@@ -468,7 +472,7 @@ class _SnackSheetState extends State<_SnackSheet> {
           ),
           const SizedBox(height: Space.md),
           // 登記前先預覽大家會看到什麼：圖示、餐點、誰提供
-          Card(
+          DarkCard(
             child: Padding(
               padding: const EdgeInsets.all(Space.md),
               child: Row(
@@ -478,12 +482,12 @@ class _SnackSheetState extends State<_SnackSheet> {
                   Expanded(
                     child: Text(
                       picked == null ? '選一個餐點' : '${picked.icon ?? '🍽️'} ${picked.name}',
-                      style: theme.textTheme.titleMedium?.copyWith(color: picked == null ? theme.colorScheme.onSurfaceVariant : null),
+                      style: dk.textTheme.titleMedium?.copyWith(color: picked == null ? dk.colorScheme.onSurfaceVariant : null),
                     ),
                   ),
                   Tooltip(
                     message: '$name 提供',
-                    child: Text(name, style: muted),
+                    child: Text(name, style: dk.textTheme.bodyMedium?.copyWith(color: dk.colorScheme.onSurfaceVariant)),
                   ),
                 ],
               ),

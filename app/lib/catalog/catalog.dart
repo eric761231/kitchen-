@@ -6,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../api.dart';
 import '../chat/chat_store.dart' show describeError;
+import '../pages/widgets.dart';
 import '../theme.dart';
 
 /// 下拉選單的一個選項（名稱＋表情符號圖示）
@@ -496,14 +497,14 @@ class RecordTable extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final theme = darkCardTheme(Theme.of(context));
     final cs = theme.colorScheme;
     final head = theme.textTheme.labelMedium?.copyWith(color: cs.onSurfaceVariant, fontWeight: FontWeight.w600);
     Widget cell(String text, {TextStyle? style, int flex = 1}) => Expanded(
       flex: flex,
       child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: style),
     );
-    return Card(
+    return DarkCard(
       clipBehavior: Clip.antiAlias,
       child: Column(
         children: [

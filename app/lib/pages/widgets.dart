@@ -347,14 +347,17 @@ class GlassBox extends StatelessWidget {
       borderRadius: r,
       child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-        child: Material(
-          color: tint ?? Colors.white.withValues(alpha: 0.5),
-          shape: RoundedRectangleBorder(
-            borderRadius: r,
-            side: border ? BorderSide(color: Colors.white.withValues(alpha: 0.75)) : BorderSide.none,
+        child: Theme(
+          data: darkCardTheme(Theme.of(context)),
+          child: Material(
+            color: tint ?? kCardGray.withValues(alpha: 0.92),
+            shape: RoundedRectangleBorder(
+              borderRadius: r,
+              side: border ? BorderSide(color: Colors.white.withValues(alpha: 0.10)) : BorderSide.none,
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: child,
           ),
-          clipBehavior: Clip.antiAlias,
-          child: child,
         ),
       ),
     );
@@ -483,4 +486,27 @@ class _TouchCursorState extends State<TouchCursor> {
       ),
     );
   }
+}
+
+/// 全深灰卡片：取代 Card，裡面的文字與圖示自動變淺色
+class DarkCard extends StatelessWidget {
+  const DarkCard({super.key, required this.child, this.color, this.clipBehavior = Clip.none});
+  final Widget child;
+  final Color? color;
+  final Clip clipBehavior;
+
+  @override
+  Widget build(BuildContext context) => Theme(
+    data: darkCardTheme(Theme.of(context)),
+    child: Card(
+      elevation: 0,
+      color: color ?? kCardGray,
+      clipBehavior: clipBehavior,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(Radii.lg),
+        side: BorderSide(color: Colors.white.withValues(alpha: 0.10)),
+      ),
+      child: child,
+    ),
+  );
 }

@@ -24,6 +24,9 @@ abstract final class Radii {
 const Color kInk = Color(0xFF16171A); // 深黑：主色
 /// 手機觸控游標：亮米黃
 const Color kCursorCream = Color(0xFFFFF0B8);
+
+/// 卡片：全深灰
+const Color kCardGray = Color(0xFF2A2C31);
 const Color kBrandOrange = Color(0xFFC94F22);
 
 /// 內容最大寬度（桌機寬螢幕時置中）
@@ -206,5 +209,33 @@ ThemeData buildTheme() {
     ),
     dialogTheme: DialogThemeData(shape: bigShape, backgroundColor: cs.surfaceContainerLowest),
     snackBarTheme: SnackBarThemeData(behavior: SnackBarBehavior.floating, shape: shape),
+  );
+}
+
+/// 深灰卡片內的主題：文字與圖示翻成淺色，主色翻成亮色，其餘元件照舊可用
+ThemeData darkCardTheme(ThemeData base) {
+  const light = Color(0xFFF2F3F5);
+  const muted = Color(0xFFB4B8C0);
+  final cs = base.colorScheme.copyWith(
+    onSurface: light,
+    onSurfaceVariant: muted,
+    primary: light,
+    onPrimary: kInk,
+    primaryContainer: const Color(0xFF3A3D44),
+    onPrimaryContainer: light,
+    secondaryContainer: const Color(0xFF3A3D44),
+    onSecondaryContainer: light,
+    error: const Color(0xFFFF8A80),
+    outlineVariant: const Color(0xFF45484F),
+    surfaceContainerLow: const Color(0xFF34363C),
+    surfaceContainerHigh: const Color(0xFF3A3D44),
+  );
+  return base.copyWith(
+    colorScheme: cs,
+    textTheme: base.textTheme.apply(bodyColor: light, displayColor: light),
+    iconTheme: const IconThemeData(color: light),
+    listTileTheme: const ListTileThemeData(iconColor: light, textColor: light),
+    hoverColor: Colors.white.withValues(alpha: 0.08),
+    dividerColor: const Color(0xFF45484F),
   );
 }

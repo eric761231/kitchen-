@@ -197,10 +197,10 @@ class _ArchiveTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final theme = darkCardTheme(Theme.of(context));
     final taken = item.status == 'taken';
     final tone = taken ? context.status.done : context.status.ordered;
-    return Card(
+    return DarkCard(
       child: Padding(
         padding: const EdgeInsets.all(Space.md),
         child: Row(
@@ -255,7 +255,7 @@ class _ItemTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final theme = darkCardTheme(Theme.of(context));
     return AccentCard(
       tone: expiryTone(context, item),
       onTap: onTap,

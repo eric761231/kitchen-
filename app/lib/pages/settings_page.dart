@@ -51,13 +51,14 @@ class SettingsPage extends StatelessWidget {
       if (u == null) return const SizedBox.shrink();
       final canToggle = push.status == PushStatus.on || push.status == PushStatus.off;
       final theme = Theme.of(context);
-      final muted = theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+      final dk = darkCardTheme(theme);
+      final muted = dk.textTheme.bodyMedium?.copyWith(color: dk.colorScheme.onSurfaceVariant);
       return ContentWidth(
         child: ListView(
           padding: const EdgeInsets.all(Space.lg),
           children: [
             // 身分卡
-            Card(
+            DarkCard(
               child: Padding(
                 padding: const EdgeInsets.all(Space.lg),
                 child: Row(
@@ -68,87 +69,101 @@ class SettingsPage extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(u.displayName, style: theme.textTheme.titleLarge),
+                          Text(u.displayName, style: dk.textTheme.titleLarge),
                           Text('${u.employeeNo ?? u.username}・帳號 ${u.username}', style: muted),
                         ],
                       ),
                     ),
-                    DecoratedBox(
-                      decoration: BoxDecoration(color: theme.colorScheme.secondaryContainer, borderRadius: BorderRadius.circular(Radii.sm)),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: Space.sm, vertical: Space.xs),
-                        child: Text(
-                          _roleNames[u.role] ?? u.role,
-                          style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSecondaryContainer, fontWeight: FontWeight.w600),
-                        ),
+                    Tooltip(
+                      message: _roleNames[u.role] ?? u.role,
+                      child: IconBadge(
+                        icon: switch (u.role) {
+                          'admin' => Icons.admin_panel_settings_outlined,
+                          'buyer' => Icons.shopping_cart_outlined,
+                          _ => Icons.person_outline,
+                        },
+                        size: 40,
                       ),
                     ),
                   ],
                 ),
               ),
             ),
-            const SizedBox(height: Space.xl),
-            const SectionTitle('帳號'),
-            const SizedBox(height: Space.sm),
-            Card(
+            const SizedBox(height: Space.lg),
+            DarkCard(
               clipBehavior: Clip.antiAlias,
               child: Column(
                 children: [
-                  ListTile(
-                    leading: const Icon(Icons.badge_outlined),
-                    title: const Text('顯示名稱'),
-                    subtitle: Text(u.displayName),
-                    trailing: const Icon(Icons.edit_outlined),
-                    onTap: () => _editProfile(context),
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.numbers),
-                    title: const Text('員工編號'),
-                    subtitle: Text(u.employeeNo ?? '未設定（顯示帳號 ${u.username}）'),
-                    trailing: const Icon(Icons.edit_outlined),
-                    onTap: () => _editProfile(context),
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.lock_outline),
-                    title: const Text('密碼'),
-                    subtitle: const Text('••••••••'),
-                    trailing: const Icon(Icons.edit_outlined),
-                    onTap: () => _changePassword(context),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: Space.xl),
-            const SectionTitle('通知'),
-            const SizedBox(height: Space.sm),
-            Card(
-              clipBehavior: Clip.antiAlias,
-              child: Column(
-                children: [
-                  SwitchListTile(
-                    secondary: const Icon(Icons.notifications_outlined),
-                    title: const Text('推播通知'),
-                    subtitle: Text(_pushNotes[push.status]!),
-                    value: push.status == PushStatus.on,
-                    onChanged: !canToggle || push.busy ? null : (on) => runWithFeedback(context, on ? push.enable : push.disable, describe: describeError),
-                  ),
-                  if (push.status == PushStatus.on)
-                    ListTile(
-                      leading: const Icon(Icons.send_to_mobile_outlined),
-                      title: const Text('傳送測試通知'),
-                      enabled: !push.busy,
-                      onTap: () => runWithFeedback(context, push.test, success: '已送出，幾秒內會出現通知', describe: describeError),
+                  Tooltip(
+                    message: '顯示名稱',
+                    child: ListTile(
+                      leading: const Icon(Icons.badge_outlined),
+                      title: Text(u.displayName),
+                      trailing: const Icon(Icons.edit_outlined),
+                      onTap: () => _editProfile(context),
                     ),
+                  ),
+                  Tooltip(
+                    message: '員工編號',
+                    child: ListTile(
+                      leading: const Icon(Icons.numbers),
+                      title: Text(u.employeeNo ?? u.username),
+                      trailing: const Icon(Icons.edit_outlined),
+                      onTap: () => _editProfile(context),
+                    ),
+                  ),
+                  Tooltip(
+                    message: '改密碼',
+                    child: ListTile(
+                      leading: const Icon(Icons.lock_outline),
+                      title: const Text('••••••••'),
+                      trailing: const Icon(Icons.edit_outlined),
+                      onTap: () => _changePassword(context),
+                    ),
+                  ),
                 ],
               ),
             ),
-            const SizedBox(height: Space.xl),
-            Card(
+            const SizedBox(height: Space.lg),
+            DarkCard(
               clipBehavior: Clip.antiAlias,
-              child: ListTile(
-                leading: Icon(Icons.logout, color: theme.colorScheme.error),
-                title: Text('登出這台裝置', style: TextStyle(color: theme.colorScheme.error)),
-                onTap: session.logout,
+              child: Tooltip(
+                message: '推播通知：${_pushNotes[push.status]!}',
+                child: ListTile(
+                  leading: Icon(switch (push.status) {
+                    PushStatus.on => Icons.notifications_active_outlined,
+                    PushStatus.blocked || PushStatus.unsupported => Icons.notifications_off_outlined,
+                    _ => Icons.notifications_outlined,
+                  }),
+                  // 只有需要使用者動手處理的狀態才顯示說明文字
+                  title: push.status == PushStatus.needsInstall || push.status == PushStatus.blocked || push.status == PushStatus.unsupported
+                      ? Text(_pushNotes[push.status]!, style: muted)
+                      : null,
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (push.status == PushStatus.on)
+                        IconButton(
+                          tooltip: '傳送測試通知',
+                          onPressed: push.busy ? null : () => runWithFeedback(context, push.test, success: '已送出，幾秒內會出現通知', describe: describeError),
+                          icon: const Icon(Icons.send_to_mobile_outlined),
+                        ),
+                      Switch(
+                        value: push.status == PushStatus.on,
+                        onChanged: !canToggle || push.busy ? null : (on) => runWithFeedback(context, on ? push.enable : push.disable, describe: describeError),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: Space.xl),
+            Center(
+              child: IconButton.filledTonal(
+                tooltip: '登出這台裝置',
+                style: IconButton.styleFrom(foregroundColor: theme.colorScheme.error, minimumSize: const Size(56, 56)),
+                onPressed: session.logout,
+                icon: const Icon(Icons.logout),
               ),
             ),
           ],

@@ -88,7 +88,7 @@ class TaskCard extends StatelessWidget {
     listenable: store,
     builder: (context, _) {
       final t = store.tasks[task.id] ?? task;
-      final theme = Theme.of(context);
+      final theme = darkCardTheme(Theme.of(context));
       final muted = theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
       final image = t.image;
       final action = t.status == 'pending' ? '已叫貨' : '已到貨';
@@ -164,6 +164,7 @@ class TaskCard extends StatelessWidget {
                     alignment: Alignment.centerRight,
                     child: IconButton.filled(
                       tooltip: action,
+                      style: IconButton.styleFrom(backgroundColor: kCursorCream, foregroundColor: kInk),
                       onPressed: () => _advance(context, t),
                       icon: Icon(t.status == 'pending' ? Icons.local_shipping_outlined : Icons.inventory_outlined),
                     ),

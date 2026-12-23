@@ -5,6 +5,7 @@ import '../chat/models.dart';
 import '../theme.dart';
 import 'fridge_register.dart';
 import 'photo.dart';
+import 'widgets.dart';
 
 /// 卡片左側色條的顏色：與 [ExpiryChip] 同一套判斷
 StatusTone expiryTone(BuildContext context, FridgeItem item) {
@@ -140,13 +141,13 @@ class FridgeCard extends StatelessWidget {
     listenable: store,
     builder: (context, _) {
       final i = store.fridge[item.id] ?? item;
-      final theme = Theme.of(context);
+      final theme = darkCardTheme(Theme.of(context));
       final muted = theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
       final mine = i.ownerId == store.me;
       final admin = store.isAdmin;
       final canManage = mine || admin;
       final canDiscardOthers = i.status == 'active' && i.isExpired;
-      return Card(
+      return DarkCard(
         child: Padding(
           padding: const EdgeInsets.all(Space.md),
           child: Column(
@@ -223,6 +224,7 @@ class FridgeCard extends StatelessWidget {
                         IconButton(tooltip: '保留到…', onPressed: () => _keep(context, i), icon: const Icon(Icons.event_repeat_outlined)),
                       IconButton.filled(
                         tooltip: '我拿走了',
+                        style: IconButton.styleFrom(backgroundColor: kCursorCream, foregroundColor: kInk),
                         onPressed: () => _run(
                           context,
                           () => store.takeItem(i),
