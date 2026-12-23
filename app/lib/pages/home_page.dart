@@ -171,21 +171,102 @@ class _HomePageState extends State<HomePage> {
           ),
           body: GlassBackdrop(
             child: SafeArea(
-              child: IndexedStack(
-                index: _index,
+              child: Column(
                 children: [
-                  ChatView(store: _store, push: _push),
-                  FridgePage(store: _store),
-                  ReportPage(store: _store),
-                  CalendarPage(session: widget.session),
-                  TodoPage(store: _store),
-                  SettingsPage(session: widget.session, push: _push),
+                  // 常用入口：聊天／冰箱／耗材隨時可見，冰箱登記與缺貨回報只要點 2 下就能開相機
+                  _QuickNav(
+                    selected: _index,
+                    badges: badges,
+                    items: const [(0, Icons.chat_bubble_outline, '聊天'), (1, Icons.kitchen_outlined, '冰箱'), (2, Icons.inventory_2_outlined, '耗材')],
+                    onSelect: _select,
+                  ),
+                  Expanded(
+                    child: IndexedStack(
+                      index: _index,
+                      children: [
+                        ChatView(store: _store, push: _push),
+                        FridgePage(store: _store),
+                        ReportPage(store: _store),
+                        CalendarPage(session: widget.session),
+                        TodoPage(store: _store),
+                        SettingsPage(session: widget.session, push: _push),
+                      ],
+                    ),
+                  ),
                 ],
               ),
             ),
           ),
         );
       },
+    );
+  }
+}
+
+/// 頂部常用入口：圖示＋短文字，目前頁面用深黑實心標示
+class _QuickNav extends StatelessWidget {
+  const _QuickNav({required this.selected, required this.badges, required this.items, required this.onSelect});
+  final int selected;
+  final List<int> badges;
+  final List<(int, IconData, String)> items;
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(Space.lg, Space.sm, Space.lg, Space.xs),
+      child: Row(
+        children: [
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0) const SizedBox(width: Space.sm),
+            Expanded(
+              child: Builder(
+                builder: (context) {
+                  final (index, icon, label) = items[i];
+                  final on = selected == index;
+                  final fg = on ? theme.colorScheme.onPrimary : theme.colorScheme.onSurface;
+                  return Semantics(
+                    button: true,
+                    selected: on,
+                    label: label,
+                    excludeSemantics: true,
+                    child: Material(
+                      color: on ? theme.colorScheme.primary : Colors.white.withValues(alpha: 0.55),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(Radii.md),
+                        side: BorderSide(color: on ? Colors.transparent : Colors.white.withValues(alpha: 0.75)),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: () => onSelect(index),
+                        child: SizedBox(
+                          height: 44,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Badge.count(
+                                count: badges[index],
+                                isLabelVisible: badges[index] > 0,
+                                child: Icon(icon, size: 20, color: fg),
+                              ),
+                              const SizedBox(width: Space.sm),
+                              Text(
+                                label,
+                                style: theme.textTheme.labelLarge?.copyWith(color: fg, fontWeight: FontWeight.w600),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

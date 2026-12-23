@@ -33,7 +33,17 @@ class StatusChip extends StatelessWidget {
           decoration: BoxDecoration(color: tone.background, borderRadius: BorderRadius.circular(Radii.sm)),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: Space.sm, vertical: Space.xs),
-            child: Icon(_statusIcons[status], size: Space.lg, color: tone.foreground),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(_statusIcons[status], size: Space.lg, color: tone.foreground),
+                const SizedBox(width: Space.xs),
+                Text(
+                  statusLabel(status),
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(color: tone.foreground, fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -162,11 +172,11 @@ class TaskCard extends StatelessWidget {
                 if (store.isHandler)
                   Align(
                     alignment: Alignment.centerRight,
-                    child: IconButton.filled(
-                      tooltip: action,
-                      style: IconButton.styleFrom(backgroundColor: kCursorCream, foregroundColor: kInk),
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(backgroundColor: kCursorCream, foregroundColor: kInk, minimumSize: const Size(0, 48)),
                       onPressed: () => _advance(context, t),
                       icon: Icon(t.status == 'pending' ? Icons.local_shipping_outlined : Icons.inventory_outlined),
+                      label: Text(action),
                     ),
                   )
                 else

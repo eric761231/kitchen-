@@ -38,8 +38,6 @@ class ExpiryChip extends StatelessWidget {
       _ when d <= 3 => (colors.pending, Icons.schedule, '$d天後到期'),
       _ => (colors.done, Icons.check_circle_outline, '$d天後到期'),
     };
-    // 圖示為主：只留一個簡短數字，完整說明放在 tooltip／語意標籤
-    final short = (item.status == 'active' || item.status == 'review') && d != null ? '${d.abs()}天' : null;
     return Tooltip(
       message: label,
       child: Semantics(
@@ -53,10 +51,10 @@ class ExpiryChip extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(icon, size: Space.lg, color: tone.foreground),
-                if (short != null) ...[
+                ...[
                   const SizedBox(width: Space.xs),
                   Text(
-                    short,
+                    label,
                     style: Theme.of(context).textTheme.labelMedium?.copyWith(color: tone.foreground, fontWeight: FontWeight.w600),
                   ),
                 ],
@@ -203,28 +201,29 @@ class FridgeCard extends StatelessWidget {
               if (i.isOpen) ...[
                 const SizedBox(height: Space.md),
                 if (canManage)
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
+                  Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: Space.sm,
+                    runSpacing: Space.sm,
                     children: [
-                      IconButton(
-                        tooltip: '丟掉',
-                        style: IconButton.styleFrom(foregroundColor: theme.colorScheme.error),
+                      TextButton.icon(
+                        style: TextButton.styleFrom(foregroundColor: theme.colorScheme.error),
                         onPressed: () => _discard(context, i),
                         icon: const Icon(Icons.delete_outline),
+                        label: const Text('丟掉'),
                       ),
                       if (i.status == 'review')
-                        IconButton(
-                          tooltip: '補上到期日',
+                        TextButton.icon(
                           onPressed: () async {
                             await showRegisterSheet(context, store, item: i);
                           },
                           icon: const Icon(Icons.edit_calendar_outlined),
+                          label: const Text('補日期'),
                         )
                       else
-                        IconButton(tooltip: '保留到…', onPressed: () => _keep(context, i), icon: const Icon(Icons.event_repeat_outlined)),
-                      IconButton.filled(
-                        tooltip: '我拿走了',
-                        style: IconButton.styleFrom(backgroundColor: kCursorCream, foregroundColor: kInk),
+                        TextButton.icon(onPressed: () => _keep(context, i), icon: const Icon(Icons.event_repeat_outlined), label: const Text('保留到…')),
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(backgroundColor: kCursorCream, foregroundColor: kInk, minimumSize: const Size(0, 48)),
                         onPressed: () => _run(
                           context,
                           () => store.takeItem(i),
@@ -232,17 +231,22 @@ class FridgeCard extends StatelessWidget {
                           undo: (u) => SnackBarAction(label: '復原', onPressed: () => _run(context, () => store.undoTake(u))),
                         ),
                         icon: const Icon(Icons.shopping_basket_outlined),
+                        label: const Text('我拿走了'),
                       ),
                     ],
                   )
                 else if (canDiscardOthers)
                   Align(
                     alignment: Alignment.centerRight,
-                    child: IconButton.filled(
-                      tooltip: '已過期，丟掉',
-                      style: IconButton.styleFrom(backgroundColor: theme.colorScheme.error, foregroundColor: theme.colorScheme.onError),
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: theme.colorScheme.error,
+                        foregroundColor: theme.colorScheme.onError,
+                        minimumSize: const Size(0, 48),
+                      ),
                       onPressed: () => _discard(context, i),
                       icon: const Icon(Icons.delete_outline),
+                      label: const Text('已過期，丟掉'),
                     ),
                   )
                 else

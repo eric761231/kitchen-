@@ -112,10 +112,7 @@ class _FridgePageState extends State<FridgePage> {
             padding: const EdgeInsets.all(Space.lg),
             children: [
               // 唯一的主要動作放在最上面：點一下就開相機（提示訊息也不會蓋住它）
-              Tooltip(
-                message: '登記物品',
-                child: FilledButton(onPressed: _register, child: const Icon(Icons.add_a_photo_outlined)),
-              ),
+              FilledButton.icon(onPressed: _register, icon: const Icon(Icons.add_a_photo_outlined), label: const Text('登記物品')),
               const SizedBox(height: Space.md),
               Builder(
                 builder: (context) {

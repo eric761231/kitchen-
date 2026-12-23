@@ -19,7 +19,7 @@
 
 ## 顏色
 
-品牌名「飽胃站」。主色為暖橘 `kBrandOrange`（#C94F22，食慾感）、輔色青綠（secondary）、點綴芥末黃（tertiary）；背景是暖米白，卡片純白＋細邊線，扁平無陰影。色票在 `buildTheme()` 以 `ColorScheme.fromSeed(...).copyWith(...)` 明確指定，Widget 一律取 `colorScheme`，不寫死色碼。
+品牌名「飽胃站」。色彩、材質、卡片與圖示樣式的唯一來源為 [kitchen-ui-design](../../kitchen-ui-design/SKILL.md)。現行為深黑操作色、深灰卡片與淺灰背景，橘色保留在標誌；全深色仍為候選方案。
 
 四層結構：
 
@@ -54,5 +54,5 @@
 - 主要按鈕：`FilledButton`，全寬，高度 48 以上（主題已設定）。
 - 次要：`OutlinedButton` 或 `TextButton`。危險動作的確認按鈕用 `colorScheme.error`。
 - 列表：`ListTile`，左側圖示、右側狀態標籤；不要在每列之間加 `Divider`，改用 `Space.sm` 間距或分組底色。
-- 卡片：`Card` elevation 0、底色 `surfaceContainerLow`、圓角 `Radii.md`（主題已設定）。
+- 卡片：優先使用 `DarkCard` 或 `AccentCard`，配色與材質依 kitchen-ui-design；elevation 為 0。
 - 輸入框：主題已設定 filled＋圓角，Widget 只給 `labelText`、`helperText`、`errorText`。

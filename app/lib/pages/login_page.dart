@@ -130,12 +130,10 @@ class _LoginPageState extends State<LoginPage> {
                       ),
                       if (_error != null) ...[const SizedBox(height: Space.md), Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error))],
                       const SizedBox(height: Space.lg),
-                      Tooltip(
-                        message: '登入',
-                        child: FilledButton(
-                          onPressed: _busy ? null : _submit,
-                          child: _busy ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.login),
-                        ),
+                      FilledButton.icon(
+                        onPressed: _busy ? null : _submit,
+                        icon: _busy ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.login),
+                        label: const Text('登入'),
                       ),
                     ],
                   ),
