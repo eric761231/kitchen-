@@ -356,6 +356,12 @@ class ChatStore extends ChangeNotifier with WidgetsBindingObserver {
     _changed();
   }
 
+  /// 清除歸檔（只是從歸檔清單移除）；[item] 為 null 代表全部清除
+  Future<void> clearArchive([FridgeItem? item]) async {
+    await _session.send('POST', item == null ? '/api/fridge/archive/clear' : '/api/fridge/${item.id}/clear');
+    await loadArchive();
+  }
+
   Future<void> loadFridge() async {
     try {
       final res = await _session.send('GET', '/api/fridge') as Map<String, dynamic>;

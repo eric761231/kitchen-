@@ -342,4 +342,26 @@ async fn archive_lists_taken_and_discarded_items_newest_first() {
     assert_eq!(got, [("牛奶", "discarded"), ("優格", "taken")]);
     assert_eq!(items[0]["ended_by_name"], "bob 名稱");
     assert_eq!(t.call("GET", "/api/fridge/archive", None, None).await.0, StatusCode::UNAUTHORIZED);
+
+    // 清除：還在冰箱的不能清；沒有關係的人不能清別人的；本人清掉後從歸檔消失，聊天卡片仍在
+    let cheese = list(&t, &amy).await[0].clone();
+    assert_eq!(t.call("POST", &format!("/api/fridge/{}/clear", cheese["id"].as_str().unwrap()), Some(&amy), None).await.0, StatusCode::CONFLICT);
+    let (carol, _) = t.onboard("carol", "member").await;
+    let yid = yogurt["id"].as_str().unwrap();
+    assert_eq!(t.call("POST", &format!("/api/fridge/{yid}/clear"), Some(&carol), None).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(t.call("POST", &format!("/api/fridge/{yid}/clear"), Some(&amy), None).await.0, StatusCode::OK);
+    let (_, v) = archive(amy.clone()).await;
+    assert_eq!(v["items"].as_array().unwrap().len(), 1);
+    assert_eq!(item_status(&t, yid).await, "taken");
+
+    // 全部清除：只清自己相關的（carol 沒有）；amy 清掉剩下的
+    let (_, v) = t.call("POST", "/api/fridge/archive/clear", Some(&carol), None).await;
+    assert_eq!(v["cleared"], 0);
+    let (_, v) = t.call("POST", "/api/fridge/archive/clear", Some(&amy), None).await;
+    assert_eq!(v["cleared"], 1);
+    assert!(archive(amy).await.1["items"].as_array().unwrap().is_empty());
+}
+
+async fn item_status(t: &TestApp, id: &str) -> String {
+    sqlx::query_as::<_, (String,)>("SELECT status FROM fridge_items WHERE id = ?1").bind(uuid::Uuid::parse_str(id).unwrap()).fetch_one(&t.db).await.unwrap().0
 }

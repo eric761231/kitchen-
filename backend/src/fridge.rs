@@ -37,6 +37,8 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/fridge", get(list))
         .route("/api/fridge/archive", get(archive))
+        .route("/api/fridge/archive/clear", post(clear_all))
+        .route("/api/fridge/{id}/clear", post(clear_one))
         .route("/api/fridge/draft", post(create_draft).layer(DefaultBodyLimit::max(media::MAX_UPLOAD_BYTES)))
         .route("/api/fridge/{id}", put(update).delete(cancel))
         .route("/api/fridge/{id}/take", post(take))
@@ -138,10 +140,34 @@ async fn list(State(state): State<AppState>, user: AuthUser) -> AppResult<Json<V
 
 /// 歸檔：已經拿走或丟掉的物品，最近處理的在前（最多 200 筆）
 async fn archive(State(state): State<AppState>, _user: AuthUser) -> AppResult<Json<Value>> {
-    let items: Vec<FridgeView> = sqlx::query_as(sqlx::AssertSqlSafe(format!("{SELECT_ITEM} WHERE f.status IN ('taken', 'discarded') ORDER BY f.ended_at DESC, f.updated_at DESC LIMIT 200")))
+    let items: Vec<FridgeView> = sqlx::query_as(sqlx::AssertSqlSafe(format!("{SELECT_ITEM} WHERE f.status IN ('taken', 'discarded') AND f.cleared_at IS NULL ORDER BY f.ended_at DESC, f.updated_at DESC LIMIT 200")))
         .fetch_all(&state.db)
         .await?;
     Ok(Json(json!({ "items": items })))
+}
+
+/// 清除歸檔：物品本人、處理的人或管理者可以清；清掉的只是不再出現在歸檔清單
+async fn clear_one(State(state): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> AppResult<Json<Value>> {
+    let item = item_view(&state.db, id).await?;
+    if !matches!(item.status.as_str(), "taken" | "discarded") {
+        return Err(AppError::Conflict("這個物品還在冰箱裡，不能清除".into()));
+    }
+    if !is_admin(&user) && item.owner_id != user.user_id && item.ended_by != Some(user.user_id) {
+        return Err(AppError::Forbidden);
+    }
+    sqlx::query("UPDATE fridge_items SET cleared_at = ?2 WHERE id = ?1 AND cleared_at IS NULL").bind(id).bind(Utc::now()).execute(&state.db).await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// 一次清除歸檔：管理者清全部，其他人清自己的（自己放入或自己處理的）
+async fn clear_all(State(state): State<AppState>, user: AuthUser) -> AppResult<Json<Value>> {
+    let done = sqlx::query("UPDATE fridge_items SET cleared_at = ?1 WHERE status IN ('taken', 'discarded') AND cleared_at IS NULL AND (?3 = 1 OR owner_id = ?2 OR ended_by = ?2)")
+        .bind(Utc::now())
+        .bind(user.user_id)
+        .bind(i64::from(is_admin(&user)))
+        .execute(&state.db)
+        .await?;
+    Ok(Json(json!({ "cleared": done.rows_affected() })))
 }
 
 #[derive(Deserialize)]

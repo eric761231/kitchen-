@@ -45,6 +45,23 @@ class _FridgePageState extends State<FridgePage> {
     if (saved == true) messenger.showSnackBar(const SnackBar(content: Text('已登記')));
   }
 
+  Future<void> _confirmClear(ChatStore store) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        icon: const Icon(Icons.delete_sweep_outlined),
+        title: const Text('清除歸檔？'),
+        content: const Text('只會清掉你放入或你處理的紀錄（管理者清全部），清掉後看不到了。'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('先不要')),
+          FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(96, 48)), onPressed: () => Navigator.pop(context, true), child: const Text('清除')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await runWithFeedback(context, store.clearArchive, success: '已清除', describe: describeError);
+  }
+
   void _open(FridgeItem item) {
     showModalBottomSheet<void>(
       context: context,
@@ -122,8 +139,16 @@ class _FridgePageState extends State<FridgePage> {
                       : StateMessageBody(icon: Icons.cloud_off_outlined, title: '載入失敗', note: store.archiveError)
                 else if (store.fridgeArchive.isEmpty)
                   const StateMessageBody(icon: Icons.inventory_2_outlined, title: '還沒有歸檔的物品', note: '拿走或丟掉的物品會收在這裡')
-                else
-                  for (final item in store.fridgeArchive) ...[_ArchiveTile(store: store, item: item), const SizedBox(height: Space.sm)],
+                else ...[
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: IconButton(tooltip: '全部清除', onPressed: () => _confirmClear(store), icon: const Icon(Icons.delete_sweep_outlined)),
+                  ),
+                  for (final item in store.fridgeArchive) ...[
+                    _ArchiveTile(store: store, item: item, onClear: () => runWithFeedback(context, () => store.clearArchive(item), success: '已清除', describe: describeError)),
+                    const SizedBox(height: Space.sm),
+                  ],
+                ],
               ] else ...[
                 if (items.isEmpty)
                   StateMessageBody(icon: Icons.kitchen_outlined, title: _mine ? '你還沒有登記物品' : '冰箱裡還沒有登記的物品', note: '把東西放進冰箱時，點上方「登記物品」拍下標籤，快到期會提醒你'),
@@ -138,9 +163,10 @@ class _FridgePageState extends State<FridgePage> {
 }
 
 class _ArchiveTile extends StatelessWidget {
-  const _ArchiveTile({required this.store, required this.item});
+  const _ArchiveTile({required this.store, required this.item, required this.onClear});
   final ChatStore store;
   final FridgeItem item;
+  final VoidCallback onClear;
 
   @override
   Widget build(BuildContext context) {
