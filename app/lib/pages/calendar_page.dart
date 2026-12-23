@@ -226,11 +226,8 @@ class _Cell extends StatelessWidget {
       child: Opacity(
         opacity: past ? 0.5 : 1,
         child: Material(
-          color: someoneAway && !weekend ? colors.pending.background : (weekend ? theme.colorScheme.surfaceContainerLow : theme.colorScheme.surface),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(Radii.md),
-            side: isToday ? BorderSide(color: theme.colorScheme.primary, width: 2) : BorderSide.none,
-          ),
+          color: someoneAway && !weekend ? colors.pending.background : (weekend ? theme.colorScheme.surface : theme.colorScheme.surfaceContainer),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.md)),
           child: InkWell(
             customBorder: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.md)),
             onTap: onTap,
@@ -524,11 +521,7 @@ Future<void> _cancelSnack(BuildContext context, CalendarStore store, SnackDay sn
       content: Text('「${snack.item}」會從月曆移除，這天可以讓別人提供。'),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('先不要')),
-        FilledButton(
-          style: dangerActionStyle(Theme.of(context).colorScheme),
-          onPressed: () => Navigator.pop(context, true),
-          child: const Text('取消點心'),
-        ),
+        FilledButton(style: dangerActionStyle(Theme.of(context).colorScheme), onPressed: () => Navigator.pop(context, true), child: const Text('取消點心')),
       ],
     ),
   );

@@ -54,11 +54,7 @@ class _FridgePageState extends State<FridgePage> {
         content: const Text('只會清掉你放入或你處理的紀錄（管理者清全部），清掉後看不到了。'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('先不要')),
-          FilledButton(
-            style: dangerActionStyle(Theme.of(context).colorScheme),
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('清除'),
-          ),
+          FilledButton(style: dangerActionStyle(Theme.of(context).colorScheme), onPressed: () => Navigator.pop(context, true), child: const Text('清除')),
         ],
       ),
     );
@@ -254,7 +250,6 @@ class _ItemTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = darkCardTheme(Theme.of(context));
     return AccentCard(
-      tone: expiryTone(context, item),
       onTap: onTap,
       child: Padding(
         padding: const EdgeInsets.all(Space.md),

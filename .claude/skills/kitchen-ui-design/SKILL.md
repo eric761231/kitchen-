@@ -18,9 +18,9 @@ description: 飽胃站 Flutter App 的視覺規範與設計審查，用於配色
 | 角色 | 用途 | Token／現行值 |
 |---|---|---|
 | 底層背景 | 頁面底、AppBar | `kInk` `#111215`（頁面另加 `GlassBackdrop` 的深灰漸層） |
-| 卡片 | 所有卡片、彈窗以上 | `kCardGray` `#181A1F`＋`kDarkStroke`（8% 白細線） |
-| 列表項／輸入框 | 比卡片亮一階 | `kSurfaceMid` `#20232A` |
-| 浮起／選取／hover | 次級面板、被強調的卡片 | `kPanelRaised` `#292D36` |
+| 卡片 | 所有卡片 | `kCardGray` `#1F2229`（無邊線） |
+| 列表項／輸入框 | 比卡片亮一階 | `kSurfaceMid` `#2A2E37` |
+| 浮起／選取／hover | 次級面板、被強調的卡片 | `kPanelRaised` `#353A45` |
 | 主動作 | 主按鈕、選取狀態、自己的氣泡 | `kAccent` 柔霧白 `#ECEEF2`＋`kInk` 字 |
 | 文字 | 主／次／弱 | `#F2F3F5`／`#9EA4B0`／`#636975` |
 | `kCursorCream` 米黃 | 只給觸控游標 | `#FFF0B8` |
@@ -37,7 +37,7 @@ description: 飽胃站 Flutter App 的視覺規範與設計審查，用於配色
 整個 App 是深色主題（`ColorScheme` 以 `Brightness.dark` 建立）。原本「淺灰背景＋深灰卡片」的做法已廢除：`darkCardTheme` 現在是恆等函式，只為既有呼叫點保留，新程式碼不要再用。中文不調字距（不照抄參考主題的 -0.3）。
 
 ## 2. 層級與分層
-- 分層靠**底色階梯＋1px 細邊線**，不用陰影（elevation 一律 0）。
+- 分層**只靠色塊**（`kInk`→`kCardGray`→`kSurfaceMid`→`kPanelRaised` 逐階變亮），**不畫邊線、不畫分隔線、不用陰影、不加左側色條**。表格列用交錯底色；選取狀態用色塊變亮；hover／按下用主題的 hover 色整塊微亮。狀態只交給卡片內的標籤與圖示表達。
 - 卡片間距 `Space.md`（12），區塊間距 `Space.xl`（24）。
 - 毛玻璃（`GlassBox`、頂欄的 `BackdropFilter`）**只用在頂欄、聊天氣泡、與背景重疊的卡片**；彈窗與表單不用，避免閱讀困難。
 - 不用發光、重陰影；背景的柔光只由 `GlassBackdrop` 提供，頁面不要自己加。
@@ -53,7 +53,7 @@ description: 飽胃站 Flutter App 的視覺規範與設計審查，用於配色
 ## 4. 共用元件與目前限制
 優先重用 `app/lib/pages/widgets.dart`、`theme.dart` 的元件；需要新元件時再擴充共用層。下列為程式碼檢查結果，非逐頁實機驗收：
 - `DarkCard`：深灰卡片（`kCardGray`＋細線），一般 `Card` 也已同色。
-- `GlassBox`／`AccentCard`：毛玻璃容器；`AccentCard` 左側帶狀態色條，列表項目用它。
+- `GlassBox`／`AccentCard`：可點的毛玻璃卡片（無色條、無邊線），列表項目用它。
 - `GlassBackdrop`：整頁背景（深色漸層＋柔光），僅在首頁殼層或獨立登入頁掛一次，子頁不得重複包。
 - `IconBadge`：淡色圓底圖示（空白狀態、無照片的前導圖示）。
 - `StatBand`＋`StatTile`：目前顯示圖示＋數字，label 僅用於 tooltip／語意。可見短標籤與放大字體換行是待實作項目。

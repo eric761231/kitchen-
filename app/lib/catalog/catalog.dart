@@ -221,11 +221,8 @@ class _EmojiButton extends StatelessWidget {
       label: '圖示 $emoji',
       excludeSemantics: true,
       child: Material(
-        color: selected ? cs.primaryContainer : Colors.transparent,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(Radii.md),
-          side: BorderSide(color: selected ? cs.primary : Colors.transparent, width: 2),
-        ),
+        color: selected ? cs.primaryContainer : cs.surfaceContainer,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.md)),
         child: InkWell(
           borderRadius: BorderRadius.circular(Radii.md),
           onTap: onTap,
@@ -264,11 +261,8 @@ class ItemTile extends StatelessWidget {
         label: name,
         excludeSemantics: true,
         child: Material(
-          color: selected ? cs.primaryContainer : cs.surfaceContainerLowest,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(Radii.lg),
-            side: BorderSide(color: selected ? cs.primary : cs.outlineVariant.withValues(alpha: 0.6), width: selected ? 2 : 1),
-          ),
+          color: selected ? kPanelRaised : cs.surfaceContainerLow,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.lg)),
           child: InkWell(
             borderRadius: BorderRadius.circular(Radii.lg),
             onTap: onTap,
@@ -319,11 +313,8 @@ class AddTile extends StatelessWidget {
         label: tooltip,
         excludeSemantics: true,
         child: Material(
-          color: selected ? cs.primaryContainer : Colors.transparent,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(Radii.lg),
-            side: BorderSide(color: cs.outline.withValues(alpha: 0.6), width: selected ? 2 : 1, style: BorderStyle.solid),
-          ),
+          color: selected ? kPanelRaised : cs.surfaceContainer,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.lg)),
           child: InkWell(
             borderRadius: BorderRadius.circular(Radii.lg),
             onTap: onTap,
@@ -521,15 +512,13 @@ class RecordTable extends StatelessWidget {
               ],
             ),
           ),
-          for (final r in rows)
+          for (final (n, r) in rows.indexed)
             InkWell(
               onTap: r.onTap,
               child: Container(
                 constraints: const BoxConstraints(minHeight: 48),
                 padding: const EdgeInsets.symmetric(horizontal: Space.md),
-                decoration: BoxDecoration(
-                  border: Border(top: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.5))),
-                ),
+                decoration: BoxDecoration(color: n.isOdd ? Colors.white.withValues(alpha: 0.04) : null),
                 child: Row(
                   children: [
                     cell('${r.no}', style: theme.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),

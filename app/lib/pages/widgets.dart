@@ -250,10 +250,9 @@ class IconBadge extends StatelessWidget {
   }
 }
 
-/// 左側帶狀態色條的卡片：一眼看出狀態，扁平不加陰影
+/// 可點的毛玻璃卡片：不畫邊線、不加色條；狀態交給卡片內的標籤。hover／按下時整張卡片微亮
 class AccentCard extends StatelessWidget {
-  const AccentCard({super.key, required this.tone, required this.child, this.onTap});
-  final StatusTone tone;
+  const AccentCard({super.key, required this.child, this.onTap});
   final Widget child;
   final VoidCallback? onTap;
 
@@ -261,18 +260,7 @@ class AccentCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return GlassBox(
       radius: Radii.lg,
-      child: InkWell(
-        onTap: onTap,
-        child: IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Container(width: Space.sm - 2, color: tone.foreground),
-              Expanded(child: child),
-            ],
-          ),
-        ),
-      ),
+      child: InkWell(onTap: onTap, child: child),
     );
   }
 }
@@ -351,10 +339,7 @@ class GlassBox extends StatelessWidget {
           data: darkCardTheme(Theme.of(context)),
           child: Material(
             color: tint ?? kCardGray.withValues(alpha: 0.92),
-            shape: RoundedRectangleBorder(
-              borderRadius: r,
-              side: border ? BorderSide(color: kDarkStroke) : BorderSide.none,
-            ),
+            shape: RoundedRectangleBorder(borderRadius: r),
             clipBehavior: Clip.antiAlias,
             child: child,
           ),
@@ -502,10 +487,7 @@ class DarkCard extends StatelessWidget {
       elevation: 0,
       color: color ?? kCardGray,
       clipBehavior: clipBehavior,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(Radii.lg),
-        side: BorderSide(color: kDarkStroke),
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.lg)),
       child: child,
     ),
   );

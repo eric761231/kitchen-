@@ -153,10 +153,7 @@ class _ChatViewState extends State<ChatView> {
   }
 
   Widget _composer(ChatRoom room) => DecoratedBox(
-    decoration: BoxDecoration(
-      color: Theme.of(context).colorScheme.surfaceContainerLowest,
-      border: Border(top: BorderSide(color: Theme.of(context).colorScheme.outlineVariant.withValues(alpha: 0.6))),
-    ),
+    decoration: BoxDecoration(color: Theme.of(context).colorScheme.surfaceContainerLow),
     child: Padding(
       padding: const EdgeInsets.all(Space.sm),
       child: Row(
@@ -412,11 +409,7 @@ class _Glass extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final box = DecoratedBox(
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: radius,
-        border: glass ? Border.all(color: kDarkStroke) : null,
-      ),
+      decoration: BoxDecoration(color: color, borderRadius: radius),
       child: child,
     );
     if (!glass) return box;

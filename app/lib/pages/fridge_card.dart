@@ -7,17 +7,6 @@ import 'fridge_register.dart';
 import 'photo.dart';
 import 'widgets.dart';
 
-/// 卡片左側色條的顏色：與 [ExpiryChip] 同一套判斷
-StatusTone expiryTone(BuildContext context, FridgeItem item) {
-  final colors = context.status;
-  final d = item.daysLeft();
-  if (item.status == 'taken') return colors.done;
-  if (item.status == 'discarded' || item.status == 'draft' || d == null) return colors.ordered;
-  if (d < 0) return colors.danger;
-  if (d <= 3) return colors.pending;
-  return colors.done;
-}
-
 /// 到期狀態標籤：圖示＋文字＋顏色，不只靠顏色
 class ExpiryChip extends StatelessWidget {
   const ExpiryChip({super.key, required this.item});

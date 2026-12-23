@@ -26,25 +26,23 @@ const Color kInk = Color(0xFF111215); // 最底層背景的深炭黑；也當亮
 const Color kCursorCream = Color(0xFFFFF0B8);
 
 /// 卡片：全深灰
-const Color kCardGray = Color(0xFF181A1F);
+const Color kCardGray = Color(0xFF1F2229);
 
 /// 列表項目、輸入框的底色（比卡片亮一階）
-const Color kSurfaceMid = Color(0xFF20232A);
+const Color kSurfaceMid = Color(0xFF2A2E37);
 
 /// 主按鈕與選取狀態：柔霧白
 const Color kAccent = Color(0xFFECEEF2);
 
 /// 深灰卡片上的次級面板／被強調的卡片底色
-const Color kPanelRaised = Color(0xFF292D36);
+const Color kPanelRaised = Color(0xFF353A45);
 
-/// 毛玻璃：淺色面板（頁面上的半透明白）與亮邊線、深色卡片的細邊線
+/// 毛玻璃：頁面上的半透明白。層次靠色塊，不畫邊線
 final Color kGlassFill = Colors.white.withValues(alpha: 0.06);
-final Color kGlassStroke = Colors.white.withValues(alpha: 0.14);
-final Color kDarkStroke = Colors.white.withValues(alpha: 0.08);
 
 /// 頁面背景漸層與兩團柔光（只給 GlassBackdrop 用）
-const Color kBackdropTop = Color(0xFF1A1C22);
-const Color kBackdropBottom = Color(0xFF0D0E11);
+const Color kBackdropTop = Color(0xFF15171B);
+const Color kBackdropBottom = Color(0xFF0B0C0E);
 final Color kGlowLight = const Color(0xFF6B7690).withValues(alpha: 0.22);
 final Color kGlowDark = const Color(0xFF3B4357).withValues(alpha: 0.30);
 
@@ -187,10 +185,7 @@ ThemeData buildTheme() {
     cardTheme: CardThemeData(
       elevation: 0,
       color: kCardGray,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(Radii.lg),
-        side: BorderSide(color: kDarkStroke),
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.lg)),
       margin: EdgeInsets.zero,
     ),
     navigationBarTheme: NavigationBarThemeData(
@@ -211,7 +206,7 @@ ThemeData buildTheme() {
     tabBarTheme: TabBarThemeData(
       labelStyle: text.titleSmall?.copyWith(color: cs.primary),
       unselectedLabelStyle: text.titleSmall,
-      dividerColor: cs.outlineVariant.withValues(alpha: 0.6),
+      dividerColor: Colors.transparent,
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
@@ -232,10 +227,14 @@ ThemeData buildTheme() {
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
-      style: OutlinedButton.styleFrom(
-        minimumSize: const Size(48, 48),
-        shape: bigShape,
-        side: BorderSide(color: cs.outlineVariant),
+      style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48), shape: bigShape, side: BorderSide.none, backgroundColor: cs.surfaceContainer),
+    ),
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: SegmentedButton.styleFrom(
+        side: BorderSide.none,
+        backgroundColor: cs.surfaceContainer,
+        selectedBackgroundColor: kPanelRaised,
+        selectedForegroundColor: cs.onSurface,
       ),
     ),
     textButtonTheme: TextButtonThemeData(

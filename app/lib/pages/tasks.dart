@@ -112,7 +112,6 @@ class TaskCard extends StatelessWidget {
         _ => colors.done,
       };
       return AccentCard(
-        tone: tone,
         child: Padding(
           padding: const EdgeInsets.all(Space.md),
           child: Column(

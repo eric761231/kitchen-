@@ -88,11 +88,7 @@ class _LoginPageState extends State<LoginPage> {
                         builder: (context) {
                           final cs = Theme.of(context).colorScheme;
                           return DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: cs.surfaceContainerLow,
-                              borderRadius: BorderRadius.circular(Radii.lg),
-                              border: Border.all(color: kDarkStroke),
-                            ),
+                            decoration: BoxDecoration(color: cs.surfaceContainerLow, borderRadius: BorderRadius.circular(Radii.lg)),
                             child: Padding(
                               padding: const EdgeInsets.symmetric(vertical: Space.xl),
                               child: Column(

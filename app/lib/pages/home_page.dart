@@ -232,11 +232,8 @@ class _QuickNav extends StatelessWidget {
                     label: label,
                     excludeSemantics: true,
                     child: Material(
-                      color: on ? theme.colorScheme.primary : kGlassFill,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(Radii.md),
-                        side: BorderSide(color: on ? Colors.transparent : kGlassStroke),
-                      ),
+                      color: on ? theme.colorScheme.primary : theme.colorScheme.surfaceContainer,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.md)),
                       clipBehavior: Clip.antiAlias,
                       child: InkWell(
                         onTap: () => onSelect(index),
