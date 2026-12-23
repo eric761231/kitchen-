@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:ui' show ImageFilter;
+import 'dart:ui' show ImageFilter, PointerDeviceKind;
 
 import 'package:flutter/material.dart';
 
@@ -376,7 +376,7 @@ class GlassBackdrop extends StatelessWidget {
             gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFFF1F2F4), Color(0xFFD9DBE0)]),
           ),
         ),
-        Positioned(top: -80, right: -60, child: _Glow(color: kBrandOrange.withValues(alpha: 0.22), size: 260)),
+        Positioned(top: -80, right: -60, child: _Glow(color: const Color(0xFF8B8F97).withValues(alpha: 0.28), size: 260)),
         Positioned(bottom: 80, left: -90, child: _Glow(color: const Color(0xFF16171A).withValues(alpha: 0.16), size: 300)),
         child,
       ],
@@ -397,4 +397,90 @@ class _Glow extends StatelessWidget {
       child: BackdropFilter(filter: ImageFilter.blur(sigmaX: 60, sigmaY: 60), child: const SizedBox.expand()),
     ),
   );
+}
+
+/// App 標誌：橘底湯鍋圖，與桌面圖示同一張
+class AppLogo extends StatelessWidget {
+  const AppLogo({super.key, required this.size});
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(size * 0.22),
+    child: Image.asset('assets/logo.png', width: size, height: size, semanticLabel: '飽胃站'),
+  );
+}
+
+/// 手機專用游標：手指按下的地方出現亮米黃圓點，外圈帶細線光暈；放開後淡出。
+/// 只回應觸控，滑鼠與觸控筆不顯示；不攔截任何點擊。
+class TouchCursor extends StatefulWidget {
+  const TouchCursor({super.key, required this.child});
+  final Widget child;
+
+  @override
+  State<TouchCursor> createState() => _TouchCursorState();
+}
+
+class _TouchCursorState extends State<TouchCursor> {
+  Offset? _pos;
+  bool _down = false;
+
+  void _track(PointerEvent e, {required bool down}) {
+    if (e.kind != PointerDeviceKind.touch) return;
+    setState(() {
+      _pos = e.localPosition;
+      _down = down;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const dot = 18.0;
+    const ring = 40.0;
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (e) => _track(e, down: true),
+      onPointerMove: (e) => _track(e, down: true),
+      onPointerUp: (e) => _track(e, down: false),
+      onPointerCancel: (e) => _track(e, down: false),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          widget.child,
+          if (_pos != null)
+            Positioned(
+              left: _pos!.dx - ring / 2,
+              top: _pos!.dy - ring / 2,
+              child: IgnorePointer(
+                child: AnimatedOpacity(
+                  opacity: _down ? 1 : 0,
+                  duration: Duration(milliseconds: _down ? 80 : 450),
+                  child: SizedBox.square(
+                    dimension: ring,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(color: kCursorCream, width: 1.5),
+                        boxShadow: [BoxShadow(color: kCursorCream.withValues(alpha: 0.55), blurRadius: 14, spreadRadius: 1)],
+                      ),
+                      child: Center(
+                        child: Container(
+                          width: dot,
+                          height: dot,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: kCursorCream,
+                            border: Border.all(color: kInk.withValues(alpha: 0.28)),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }

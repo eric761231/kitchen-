@@ -146,7 +146,7 @@ class _HomePageState extends State<HomePage> {
                     margin: const EdgeInsets.only(bottom: Space.sm),
                     child: Row(
                       children: [
-                        Icon(Icons.ramen_dining, size: Space.xxl, color: cs.secondary),
+                        const AppLogo(size: Space.xxl + Space.md),
                         const SizedBox(width: Space.md),
                         Expanded(
                           child: Column(

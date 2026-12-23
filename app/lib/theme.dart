@@ -22,6 +22,8 @@ abstract final class Radii {
 
 /// 品牌主色（暖橘）
 const Color kInk = Color(0xFF16171A); // 深黑：主色
+/// 手機觸控游標：亮米黃
+const Color kCursorCream = Color(0xFFFFF0B8);
 const Color kBrandOrange = Color(0xFFC94F22);
 
 /// 內容最大寬度（桌機寬螢幕時置中）
@@ -88,10 +90,10 @@ ThemeData buildTheme() {
     onPrimary: Colors.white,
     primaryContainer: const Color(0xFFE3E4E7),
     onPrimaryContainer: kInk,
-    secondary: kBrandOrange,
+    secondary: const Color(0xFF3A3D44),
     onSecondary: Colors.white,
-    secondaryContainer: const Color(0xFFFFE1D3),
-    onSecondaryContainer: const Color(0xFF5A1F08),
+    secondaryContainer: const Color(0xFFD3D5DA),
+    onSecondaryContainer: kInk,
     tertiary: const Color(0xFF8A6A00),
     tertiaryContainer: const Color(0xFFFCEBB0),
     onTertiaryContainer: const Color(0xFF3F3000),

@@ -26,6 +26,7 @@ class KitchenApp extends StatelessWidget {
       locale: const Locale('zh', 'TW'),
       supportedLocales: const [Locale('zh', 'TW')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      builder: (context, child) => TouchCursor(child: child ?? const SizedBox.shrink()),
       home: ListenableBuilder(
         listenable: session,
         builder: (context, _) {
