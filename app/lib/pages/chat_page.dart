@@ -263,10 +263,17 @@ class _Bubble extends StatelessWidget {
     final failed = message.error != null;
     final assistant = message.senderId == null;
     final (background, foreground) = mine
-        ? (cs.primaryContainer, cs.onPrimaryContainer)
+        ? (cs.primary, cs.onPrimary)
         : assistant
         ? (cs.tertiaryContainer, cs.onTertiaryContainer)
-        : (cs.surfaceContainerHigh, cs.onSurface);
+        : (cs.surfaceContainerLowest, cs.onSurface);
+    // 不對稱圓角：靠發話者那一側的下角收小，像對話框的尖角
+    final radius = BorderRadius.only(
+      topLeft: const Radius.circular(Radii.lg),
+      topRight: const Radius.circular(Radii.lg),
+      bottomLeft: Radius.circular(mine ? Radii.lg : Radii.sm),
+      bottomRight: Radius.circular(mine ? Radii.sm : Radii.lg),
+    );
     return Padding(
       padding: EdgeInsets.only(top: showName ? Space.md : Space.xs),
       child: Column(
@@ -307,7 +314,11 @@ class _Bubble extends StatelessWidget {
                           : message.image != null || message.upload != null
                           ? PhotoBubble(store: store, message: message)
                           : DecoratedBox(
-                              decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(Radii.md)),
+                              decoration: BoxDecoration(
+                                color: background,
+                                borderRadius: radius,
+                                border: mine || assistant ? null : Border.all(color: cs.outlineVariant),
+                              ),
                               child: Padding(
                                 padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: Space.sm),
                                 child: Text(message.body, style: theme.textTheme.bodyLarge?.copyWith(color: foreground)),

@@ -95,7 +95,14 @@ class TaskCard extends StatelessWidget {
       final muted = theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
       final image = t.image;
       final action = t.status == 'pending' ? '已叫貨' : '已到貨';
-      return Card(
+      final colors = context.status;
+      final tone = switch (t.status) {
+        'pending' => colors.pending,
+        'ordered' => colors.ordered,
+        _ => colors.done,
+      };
+      return AccentCard(
+        tone: tone,
         child: Padding(
           padding: const EdgeInsets.all(Space.md),
           child: Column(
@@ -133,6 +140,9 @@ class TaskCard extends StatelessWidget {
                         ),
                       ),
                     ),
+                    const SizedBox(width: Space.md),
+                  ] else ...[
+                    IconBadge(icon: Icons.inventory_2_outlined, size: kTaskThumbSize * 0.7, tone: tone),
                     const SizedBox(width: Space.md),
                   ],
                   Expanded(

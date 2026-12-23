@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 /// 設計 Token：所有畫面的間距、圓角、顏色都從這裡取。規範見 .claude/skills/kitchen-ui。
 
@@ -126,12 +127,18 @@ ThemeData buildTheme() {
     ),
     scaffoldBackgroundColor: cs.surface,
     extensions: [StatusColors.from(cs)],
+    // 頂欄：品牌橘底白字，一眼認得出是飽胃站
     appBarTheme: AppBarTheme(
-      backgroundColor: cs.surface,
+      backgroundColor: cs.primary,
+      foregroundColor: cs.onPrimary,
       surfaceTintColor: Colors.transparent,
       scrolledUnderElevation: 0,
-      titleTextStyle: text.titleLarge?.copyWith(color: cs.onSurface),
+      systemOverlayStyle: SystemUiOverlayStyle.light,
+      iconTheme: IconThemeData(color: cs.onPrimary),
+      actionsIconTheme: IconThemeData(color: cs.onPrimary),
+      titleTextStyle: text.titleLarge?.copyWith(color: cs.onPrimary),
     ),
+    badgeTheme: const BadgeThemeData(backgroundColor: Color(0xFFFFD166), textColor: Color(0xFF2B2622)),
     // 卡片：白底＋細邊線，浮在淡色背景上
     cardTheme: CardThemeData(
       elevation: 0,

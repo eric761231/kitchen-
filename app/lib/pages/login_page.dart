@@ -81,7 +81,32 @@ class _LoginPageState extends State<LoginPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text('飽胃站', style: Theme.of(context).textTheme.headlineMedium, textAlign: TextAlign.center),
+                    // 品牌區：橘底圓角方塊＋圖示＋站名
+                    Builder(
+                      builder: (context) {
+                        final cs = Theme.of(context).colorScheme;
+                        return DecoratedBox(
+                          decoration: BoxDecoration(color: cs.primary, borderRadius: BorderRadius.circular(Radii.lg)),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: Space.xl),
+                            child: Column(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.all(Space.md),
+                                  decoration: BoxDecoration(color: cs.onPrimary.withValues(alpha: 0.18), shape: BoxShape.circle),
+                                  child: Icon(Icons.ramen_dining, size: Space.xxl + Space.sm, color: cs.onPrimary),
+                                ),
+                                const SizedBox(height: Space.md),
+                                Text(
+                                  '飽胃站',
+                                  style: Theme.of(context).textTheme.headlineMedium?.copyWith(color: cs.onPrimary, fontWeight: FontWeight.w700),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
                     const SizedBox(height: Space.xl),
                     TextField(
                       controller: _username,

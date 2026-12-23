@@ -54,7 +54,11 @@ class _FridgePageState extends State<FridgePage> {
         content: const Text('只會清掉你放入或你處理的紀錄（管理者清全部），清掉後看不到了。'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('先不要')),
-          FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(96, 48)), onPressed: () => Navigator.pop(context, true), child: const Text('清除')),
+          FilledButton(
+            style: FilledButton.styleFrom(minimumSize: const Size(96, 48)),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('清除'),
+          ),
         ],
       ),
     );
@@ -109,6 +113,22 @@ class _FridgePageState extends State<FridgePage> {
             children: [
               // 唯一的主要動作放在最上面：點一下就開相機（提示訊息也不會蓋住它）
               FilledButton.icon(onPressed: _register, icon: const Icon(Icons.add_a_photo_outlined), label: const Text('登記物品')),
+              const SizedBox(height: Space.md),
+              Builder(
+                builder: (context) {
+                  final colors = context.status;
+                  final active = all.where((i) => i.isOpen && i.status == 'active');
+                  final expired = active.where((i) => (i.daysLeft() ?? 1) < 0).length;
+                  final soon = active.where((i) => (i.daysLeft() ?? 99) >= 0 && (i.daysLeft() ?? 99) <= 3).length;
+                  return StatBand(
+                    tiles: [
+                      StatTile(icon: Icons.error_outline, label: '已過期', value: expired, tone: colors.danger),
+                      StatTile(icon: Icons.schedule, label: '3天內', value: soon, tone: colors.pending),
+                      StatTile(icon: Icons.check_circle_outline, label: '正常', value: active.length - expired - soon, tone: colors.done),
+                    ],
+                  );
+                },
+              ),
               const SizedBox(height: Space.lg),
               SegmentedButton<String>(
                 showSelectedIcon: false,
@@ -145,7 +165,11 @@ class _FridgePageState extends State<FridgePage> {
                     child: IconButton(tooltip: '全部清除', onPressed: () => _confirmClear(store), icon: const Icon(Icons.delete_sweep_outlined)),
                   ),
                   for (final item in store.fridgeArchive) ...[
-                    _ArchiveTile(store: store, item: item, onClear: () => runWithFeedback(context, () => store.clearArchive(item), success: '已清除', describe: describeError)),
+                    _ArchiveTile(
+                      store: store,
+                      item: item,
+                      onClear: () => runWithFeedback(context, () => store.clearArchive(item), success: '已清除', describe: describeError),
+                    ),
                     const SizedBox(height: Space.sm),
                   ],
                 ],
@@ -229,37 +253,35 @@ class _ItemTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(Space.md),
-          child: Row(
-            children: [
-              SizedBox.square(
-                dimension: kTaskThumbSize,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(Radii.sm),
-                  child: RemotePhoto(store: store, path: item.image.thumbPath),
-                ),
+    return AccentCard(
+      tone: expiryTone(context, item),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.all(Space.md),
+        child: Row(
+          children: [
+            SizedBox.square(
+              dimension: kTaskThumbSize,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(Radii.sm),
+                child: RemotePhoto(store: store, path: item.image.thumbPath),
               ),
-              const SizedBox(width: Space.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(item.name.isEmpty ? '（未命名）' : item.name, style: theme.textTheme.titleMedium),
-                    const SizedBox(height: Space.xs),
-                    ExpiryChip(item: item),
-                    const SizedBox(height: Space.xs),
-                    Text(itemSubtitle(item), style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
-                  ],
-                ),
+            ),
+            const SizedBox(width: Space.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(item.name.isEmpty ? '（未命名）' : item.name, style: theme.textTheme.titleMedium),
+                  const SizedBox(height: Space.xs),
+                  ExpiryChip(item: item),
+                  const SizedBox(height: Space.xs),
+                  Text(itemSubtitle(item), style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+                ],
               ),
-              const Icon(Icons.chevron_right),
-            ],
-          ),
+            ),
+            const Icon(Icons.chevron_right),
+          ],
         ),
       ),
     );

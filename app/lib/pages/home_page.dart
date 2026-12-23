@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../api.dart';
+import '../theme.dart';
 import '../chat/chat_store.dart';
 import '../push/push.dart';
 import '../push/push_controller.dart';
@@ -97,7 +98,7 @@ class _HomePageState extends State<HomePage> {
             title: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(_dests[_index].icon, size: 22, color: theme.colorScheme.onSurfaceVariant),
+                Icon(_dests[_index].icon, size: 22, color: theme.colorScheme.onPrimary),
                 const SizedBox(width: 8),
                 Text(_dests[_index].label),
               ],
@@ -126,7 +127,33 @@ class _HomePageState extends State<HomePage> {
               _select(i + 1);
             },
             children: [
-              const SizedBox(height: 16),
+              // 品牌區：橘底，顯示站名與目前登入的人
+              Builder(
+                builder: (context) {
+                  final cs = theme.colorScheme;
+                  final u = widget.session.user;
+                  return Container(
+                    color: cs.primary,
+                    padding: const EdgeInsets.fromLTRB(Space.xl, Space.xxl + Space.lg, Space.xl, Space.lg),
+                    margin: const EdgeInsets.only(bottom: Space.sm),
+                    child: Row(
+                      children: [
+                        Icon(Icons.ramen_dining, size: Space.xxl, color: cs.onPrimary),
+                        const SizedBox(width: Space.md),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('飽胃站', style: theme.textTheme.titleLarge?.copyWith(color: cs.onPrimary)),
+                              if (u != null) Text(u.displayName, style: theme.textTheme.bodyMedium?.copyWith(color: cs.onPrimary.withValues(alpha: 0.85))),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
               for (var i = 1; i <= 4; i++)
                 NavigationDrawerDestination(
                   icon: Badge.count(count: badges[i], isLabelVisible: badges[i] > 0, child: Icon(_dests[i].icon)),

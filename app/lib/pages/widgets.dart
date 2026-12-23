@@ -49,7 +49,7 @@ class StateMessage extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: kStateIconSize, color: theme.colorScheme.onSurfaceVariant),
+            IconBadge(icon: icon, size: kStateIconSize + Space.lg),
             const SizedBox(height: Space.md),
             Text(title, style: theme.textTheme.titleMedium, textAlign: TextAlign.center),
             if (note != null) ...[
@@ -82,7 +82,7 @@ class StateMessageBody extends StatelessWidget {
       padding: const EdgeInsets.all(Space.xl),
       child: Column(
         children: [
-          Icon(icon, size: kStateIconSize, color: theme.colorScheme.onSurfaceVariant),
+          IconBadge(icon: icon, size: kStateIconSize + Space.lg),
           const SizedBox(height: Space.md),
           Text(title, style: theme.textTheme.titleMedium, textAlign: TextAlign.center),
           if (note != null) ...[
@@ -225,6 +225,114 @@ class SectionTitle extends StatelessWidget {
       children: [
         Text(title, style: theme.textTheme.titleMedium),
         if (subtitle != null) Text(subtitle!, style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+      ],
+    );
+  }
+}
+
+/// 淡色圓底圖示：用在空白狀態、卡片前導圖示
+class IconBadge extends StatelessWidget {
+  const IconBadge({super.key, required this.icon, this.size = 48, this.tone});
+  final IconData icon;
+  final double size;
+  final StatusTone? tone;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(color: tone?.background ?? cs.primaryContainer, shape: BoxShape.circle),
+      child: Icon(icon, size: size * 0.5, color: tone?.foreground ?? cs.primary),
+    );
+  }
+}
+
+/// 左側帶狀態色條的卡片：一眼看出狀態，扁平不加陰影
+class AccentCard extends StatelessWidget {
+  const AccentCard({super.key, required this.tone, required this.child, this.onTap});
+  final StatusTone tone;
+  final Widget child;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(width: Space.sm - 2, color: tone.foreground),
+              Expanded(child: child),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 統計小方塊：數字＋圖示＋名稱
+class StatTile extends StatelessWidget {
+  const StatTile({super.key, required this.icon, required this.label, required this.value, required this.tone});
+  final IconData icon;
+  final String label;
+  final int value;
+  final StatusTone tone;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Expanded(
+      child: Semantics(
+        label: '$label $value',
+        excludeSemantics: true,
+        child: Tooltip(
+          message: label,
+          child: DecoratedBox(
+            decoration: BoxDecoration(color: tone.background, borderRadius: BorderRadius.circular(Radii.md)),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: Space.md),
+              child: Row(
+                children: [
+                  Icon(icon, size: Space.xl, color: tone.foreground),
+                  const SizedBox(width: Space.sm),
+                  Text(
+                    '$value',
+                    style: theme.textTheme.headlineSmall?.copyWith(color: tone.foreground, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(width: Space.xs),
+                  Flexible(
+                    child: Text(
+                      label,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelMedium?.copyWith(color: tone.foreground),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 一排統計小方塊
+class StatBand extends StatelessWidget {
+  const StatBand({super.key, required this.tiles});
+  final List<StatTile> tiles;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        for (var i = 0; i < tiles.length; i++) ...[if (i > 0) const SizedBox(width: Space.sm), tiles[i]],
       ],
     );
   }

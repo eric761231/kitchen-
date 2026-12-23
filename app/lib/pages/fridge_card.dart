@@ -6,6 +6,17 @@ import '../theme.dart';
 import 'fridge_register.dart';
 import 'photo.dart';
 
+/// 卡片左側色條的顏色：與 [ExpiryChip] 同一套判斷
+StatusTone expiryTone(BuildContext context, FridgeItem item) {
+  final colors = context.status;
+  final d = item.daysLeft();
+  if (item.status == 'taken') return colors.done;
+  if (item.status == 'discarded' || item.status == 'draft' || d == null) return colors.ordered;
+  if (d < 0) return colors.danger;
+  if (d <= 3) return colors.pending;
+  return colors.done;
+}
+
 /// 到期狀態標籤：圖示＋文字＋顏色，不只靠顏色
 class ExpiryChip extends StatelessWidget {
   const ExpiryChip({super.key, required this.item});
@@ -35,7 +46,10 @@ class ExpiryChip extends StatelessWidget {
           children: [
             Icon(icon, size: Space.lg, color: tone.foreground),
             const SizedBox(width: Space.xs),
-            Text(label, style: Theme.of(context).textTheme.labelMedium?.copyWith(color: tone.foreground, fontWeight: FontWeight.w600)),
+            Text(
+              label,
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(color: tone.foreground, fontWeight: FontWeight.w600),
+            ),
           ],
         ),
       ),
@@ -55,7 +69,12 @@ class FridgeCard extends StatelessWidget {
   final ChatStore store;
   final FridgeItem item;
 
-  Future<void> _run(BuildContext context, Future<FridgeItem> Function() action, {String Function(FridgeItem)? done, SnackBarAction? Function(FridgeItem)? undo}) async {
+  Future<void> _run(
+    BuildContext context,
+    Future<FridgeItem> Function() action, {
+    String Function(FridgeItem)? done,
+    SnackBarAction? Function(FridgeItem)? undo,
+  }) async {
     final messenger = ScaffoldMessenger.of(context);
     try {
       final updated = await action();

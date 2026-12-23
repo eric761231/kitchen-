@@ -39,6 +39,19 @@ class TodoPage extends StatelessWidget {
               : ListView(
                   padding: const EdgeInsets.all(Space.lg),
                   children: [
+                    StatBand(
+                      tiles: [
+                        StatTile(icon: Icons.schedule, label: '待處理', value: open.where((t) => t.status == 'pending').length, tone: context.status.pending),
+                        StatTile(
+                          icon: Icons.local_shipping_outlined,
+                          label: '已叫貨',
+                          value: open.where((t) => t.status == 'ordered').length,
+                          tone: context.status.ordered,
+                        ),
+                        StatTile(icon: Icons.check_circle_outline, label: '已完成', value: done.length, tone: context.status.done),
+                      ],
+                    ),
+                    const SizedBox(height: Space.lg),
                     if (open.isEmpty) const StateMessageBody(icon: Icons.check_circle_outline, title: '目前沒有待辦事項', note: '所有通報都處理完了'),
                     for (final t in open) ...[TaskCard(store: store, task: t), const SizedBox(height: Space.sm)],
                     if (done.isNotEmpty) ...[
