@@ -286,15 +286,21 @@ class StatTile extends StatelessWidget {
             decoration: BoxDecoration(color: tone.background, borderRadius: BorderRadius.circular(Radii.md)),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: Space.md),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+              child: Column(
                 children: [
-                  Icon(icon, size: Space.xl, color: tone.foreground),
-                  const SizedBox(width: Space.sm),
-                  Text(
-                    '$value',
-                    style: theme.textTheme.headlineSmall?.copyWith(color: tone.foreground, fontWeight: FontWeight.w700),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(icon, size: Space.xl, color: tone.foreground),
+                      const SizedBox(width: Space.sm),
+                      Text(
+                        '$value',
+                        style: theme.textTheme.headlineSmall?.copyWith(color: tone.foreground, fontWeight: FontWeight.w700),
+                      ),
+                    ],
                   ),
+                  const SizedBox(height: Space.xs),
+                  Text(label, style: theme.textTheme.labelMedium?.copyWith(color: tone.foreground)),
                 ],
               ),
             ),

@@ -116,7 +116,7 @@ class SettingsPage extends StatelessWidget {
                     message: '改密碼',
                     child: ListTile(
                       leading: const Icon(Icons.lock_outline),
-                      title: const Text('••••••••'),
+                      title: const Text('更改密碼'),
                       trailing: const Icon(Icons.edit_outlined),
                       onTap: () => _changePassword(context),
                     ),
@@ -138,7 +138,7 @@ class SettingsPage extends StatelessWidget {
                   // 只有需要使用者動手處理的狀態才顯示說明文字
                   title: push.status == PushStatus.needsInstall || push.status == PushStatus.blocked || push.status == PushStatus.unsupported
                       ? Text(_pushNotes[push.status]!, style: muted)
-                      : null,
+                      : const Text('推播通知'),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -159,11 +159,11 @@ class SettingsPage extends StatelessWidget {
             ),
             const SizedBox(height: Space.xl),
             Center(
-              child: IconButton.filledTonal(
-                tooltip: '登出這台裝置',
-                style: IconButton.styleFrom(foregroundColor: theme.colorScheme.error, minimumSize: const Size(56, 56)),
+              child: FilledButton.tonalIcon(
+                style: FilledButton.styleFrom(foregroundColor: theme.colorScheme.error, minimumSize: const Size(0, 48)),
                 onPressed: session.logout,
                 icon: const Icon(Icons.logout),
+                label: const Text('登出'),
               ),
             ),
           ],

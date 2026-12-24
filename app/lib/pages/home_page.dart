@@ -107,7 +107,7 @@ class _HomePageState extends State<HomePage> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(_dests[_index].icon, size: 22, color: theme.colorScheme.onSurface),
-                const SizedBox(width: 8),
+                const SizedBox(width: Space.sm),
                 Text(_dests[_index].label),
               ],
             ),
@@ -125,7 +125,7 @@ class _HomePageState extends State<HomePage> {
                 icon: const Icon(Icons.settings_outlined),
                 selectedIcon: const Icon(Icons.settings),
               ),
-              const SizedBox(width: 4),
+              const SizedBox(width: Space.xs),
             ],
           ),
           drawer: NavigationDrawer(
