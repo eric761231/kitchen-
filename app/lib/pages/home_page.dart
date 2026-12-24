@@ -85,8 +85,8 @@ class _HomePageState extends State<HomePage> {
       listenable: _store,
       builder: (context, _) {
         final badges = _badges();
-        // 漢堡上顯示選單內項目（不含聊天本身）的未處理總數
-        final menuTotal = [1, 2, 3, 4].fold<int>(0, (a, i) => a + badges[i]);
+        // 漢堡上顯示選單內各頁未處理總數（含聊天未讀）
+        final menuTotal = [0, 1, 2, 3, 4].fold<int>(0, (a, i) => a + badges[i]);
         return Scaffold(
           key: _scaffold,
           appBar: AppBar(
@@ -128,71 +128,73 @@ class _HomePageState extends State<HomePage> {
               const SizedBox(width: Space.xs),
             ],
           ),
-          drawer: NavigationDrawer(
-            selectedIndex: _index >= 1 && _index <= 4 ? _index - 1 : null,
-            onDestinationSelected: (i) {
-              _scaffold.currentState?.closeDrawer();
-              _select(i + 1);
-            },
-            children: [
-              // 品牌區：橘底，顯示站名與目前登入的人
-              Builder(
-                builder: (context) {
-                  final cs = theme.colorScheme;
-                  final u = widget.session.user;
-                  return Container(
-                    color: cs.surfaceContainerLow,
-                    padding: const EdgeInsets.fromLTRB(Space.xl, Space.xxl + Space.lg, Space.xl, Space.lg),
-                    margin: const EdgeInsets.only(bottom: Space.sm),
+          drawer: Drawer(
+            width: kDrawerWidth,
+            child: SafeArea(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(Space.sm, Space.xs, Space.xs, 0),
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: IconButton(
+                        tooltip: '收回選單',
+                        onPressed: () => _scaffold.currentState?.closeDrawer(),
+                        icon: const Icon(Icons.chevron_left),
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(Space.lg, Space.sm, Space.lg, Space.lg),
                     child: Row(
                       children: [
-                        const AppLogo(size: Space.xxl + Space.md),
-                        const SizedBox(width: Space.md),
+                        const AppLogo(size: Space.xxl),
+                        const SizedBox(width: Space.sm),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('飽胃站', style: theme.textTheme.titleLarge?.copyWith(color: cs.onSurface)),
-                              if (u != null) Text(u.displayName, style: theme.textTheme.bodyMedium?.copyWith(color: cs.onSurfaceVariant)),
+                              Text('飽胃站', style: theme.textTheme.titleMedium),
+                              if (widget.session.user != null)
+                                Text(
+                                  widget.session.user!.displayName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                                ),
                             ],
                           ),
                         ),
                       ],
                     ),
-                  );
-                },
+                  ),
+                  for (var i = 0; i <= 4; i++)
+                    _DrawerItem(
+                      icon: _dests[i].icon,
+                      label: _dests[i].label,
+                      badge: badges[i],
+                      selected: _index == i,
+                      onTap: () {
+                        _scaffold.currentState?.closeDrawer();
+                        _select(i);
+                      },
+                    ),
+                ],
               ),
-              for (var i = 1; i <= 4; i++)
-                NavigationDrawerDestination(
-                  icon: Badge.count(count: badges[i], isLabelVisible: badges[i] > 0, child: Icon(_dests[i].icon)),
-                  label: Text(_dests[i].label),
-                ),
-            ],
+            ),
           ),
           body: GlassBackdrop(
             child: SafeArea(
-              child: Column(
+              child: IndexedStack(
+                index: _index,
                 children: [
-                  // 常用入口：聊天／冰箱／耗材隨時可見，冰箱登記與缺貨回報只要點 2 下就能開相機
-                  _QuickNav(
-                    selected: _index,
-                    badges: badges,
-                    items: const [(0, Icons.chat_bubble_outline, '聊天'), (1, Icons.kitchen_outlined, '冰箱'), (2, Icons.inventory_2_outlined, '耗材')],
-                    onSelect: _select,
-                  ),
-                  Expanded(
-                    child: IndexedStack(
-                      index: _index,
-                      children: [
-                        ChatView(store: _store, push: _push),
-                        FridgePage(store: _store),
-                        StockPage(store: _store),
-                        CalendarPage(session: widget.session),
-                        TodoPage(store: _store),
-                        SettingsPage(session: widget.session, push: _push),
-                      ],
-                    ),
-                  ),
+                  ChatView(store: _store, push: _push),
+                  FridgePage(store: _store),
+                  StockPage(store: _store),
+                  CalendarPage(session: widget.session),
+                  TodoPage(store: _store),
+                  SettingsPage(session: widget.session, push: _push),
                 ],
               ),
             ),
@@ -203,66 +205,49 @@ class _HomePageState extends State<HomePage> {
   }
 }
 
-/// 頂部常用入口：圖示＋短文字，目前頁面用淺灰實心標示
-class _QuickNav extends StatelessWidget {
-  const _QuickNav({required this.selected, required this.badges, required this.items, required this.onSelect});
-  final int selected;
-  final List<int> badges;
-  final List<(int, IconData, String)> items;
-  final ValueChanged<int> onSelect;
+/// 側邊選單項目：圖示＋文字，選取時整列變亮
+class _DrawerItem extends StatelessWidget {
+  const _DrawerItem({required this.icon, required this.label, required this.badge, required this.selected, required this.onTap});
+  final IconData icon;
+  final String label;
+  final int badge;
+  final bool selected;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final fg = theme.colorScheme.onSurface;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(Space.lg, Space.sm, Space.lg, Space.xs),
-      child: Row(
-        children: [
-          for (var i = 0; i < items.length; i++) ...[
-            if (i > 0) const SizedBox(width: Space.sm),
-            Expanded(
-              child: Builder(
-                builder: (context) {
-                  final (index, icon, label) = items[i];
-                  final on = selected == index;
-                  final fg = on ? kInk : theme.colorScheme.onSurface;
-                  return Semantics(
-                    button: true,
-                    selected: on,
-                    label: label,
-                    excludeSemantics: true,
-                    child: Material(
-                      color: on ? kSelectedGray : theme.colorScheme.surfaceContainer,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.md)),
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        onTap: () => onSelect(index),
-                        child: SizedBox(
-                          height: 44,
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Badge.count(
-                                count: badges[index],
-                                isLabelVisible: badges[index] > 0,
-                                child: Icon(icon, size: 20, color: fg),
-                              ),
-                              const SizedBox(width: Space.sm),
-                              Text(
-                                label,
-                                style: theme.textTheme.labelLarge?.copyWith(color: fg, fontWeight: FontWeight.w600),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
+      padding: const EdgeInsets.fromLTRB(Space.sm, 0, Space.sm, Space.xs),
+      child: Semantics(
+        button: true,
+        selected: selected,
+        label: label,
+        excludeSemantics: true,
+        child: Material(
+          color: selected ? kPanelRaised : Colors.transparent,
+          borderRadius: BorderRadius.circular(Radii.md),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: SizedBox(
+              height: kMinTapSize,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: Space.md),
+                child: Row(
+                  children: [
+                    Badge.count(count: badge, isLabelVisible: badge > 0, child: Icon(icon, color: fg)),
+                    const SizedBox(width: Space.md),
+                    Expanded(
+                      child: Text(label, style: theme.textTheme.titleSmall?.copyWith(color: fg, fontWeight: selected ? FontWeight.w700 : FontWeight.w600)),
                     ),
-                  );
-                },
+                  ],
+                ),
               ),
             ),
-          ],
-        ],
+          ),
+        ),
       ),
     );
   }

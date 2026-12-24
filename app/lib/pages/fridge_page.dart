@@ -87,64 +87,64 @@ class _FridgePageState extends State<FridgePage> {
       final items = all;
       final theme = Theme.of(context);
       return ContentWidth(
-        child: RefreshIndicator(
-          onRefresh: store.loadFridge,
-          child: ListView(
-            padding: const EdgeInsets.all(Space.lg),
+        child: BottomAction(
+          action: Row(
             children: [
-              // 唯一的主要動作放在最上面：點一下就開相機（提示訊息也不會蓋住它）
-              Row(
-                children: [
-                  Expanded(
-                    child: FilledButton.icon(onPressed: _register, icon: const Icon(Icons.add), label: const Text('登記')),
-                  ),
-                  const SizedBox(width: Space.sm),
-                  IconButton.filledTonal(
-                    tooltip: _view == 'archive' ? '回到冰箱物品' : '歸檔：已拿走或丟掉',
-                    isSelected: _view == 'archive',
-                    onPressed: () {
-                      setState(() => _view = _view == 'archive' ? 'all' : 'archive');
-                      if (_view == 'archive') store.loadArchive();
-                    },
-                    icon: const Icon(Icons.inventory_2_outlined),
-                    selectedIcon: const Icon(Icons.kitchen_outlined),
-                  ),
-                ],
+              Expanded(
+                child: FilledButton.icon(onPressed: _register, icon: const Icon(Icons.add), label: const Text('登記')),
               ),
-              const SizedBox(height: Space.lg),
-              if (store.fridgeError != null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: Space.md),
-                  child: Text('目前顯示的可能不是最新的：${store.fridgeError}', style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.error)),
-                ),
-              if (_view == 'archive') ...[
-                if (!store.archiveLoaded)
-                  store.archiveError == null
-                      ? const Padding(
-                          padding: EdgeInsets.all(Space.xl),
-                          child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
-                        )
-                      : StateMessageBody(icon: Icons.cloud_off_outlined, title: '載入失敗', note: store.archiveError)
-                else if (store.fridgeArchive.isEmpty)
-                  const SizedBox.shrink()
-                else ...[
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: IconButton(tooltip: '全部清除', onPressed: () => _confirmClear(store), icon: const Icon(Icons.delete_sweep_outlined)),
-                  ),
-                  for (final item in store.fridgeArchive) ...[
-                    _ArchiveTile(
-                      store: store,
-                      item: item,
-                      onClear: () => runWithFeedback(context, () => store.clearArchive(item), success: '已清除', describe: describeError),
-                    ),
-                    const SizedBox(height: Space.sm),
-                  ],
-                ],
-              ] else ...[
-                for (final item in items) ...[_ItemTile(store: store, item: item, onTap: () => _open(item)), const SizedBox(height: Space.sm)],
-              ],
+              const SizedBox(width: Space.sm),
+              IconButton.filledTonal(
+                tooltip: _view == 'archive' ? '回到冰箱物品' : '歸檔：已拿走或丟掉',
+                isSelected: _view == 'archive',
+                onPressed: () {
+                  setState(() => _view = _view == 'archive' ? 'all' : 'archive');
+                  if (_view == 'archive') store.loadArchive();
+                },
+                icon: const Icon(Icons.inventory_2_outlined),
+                selectedIcon: const Icon(Icons.kitchen_outlined),
+              ),
             ],
+          ),
+          child: RefreshIndicator(
+            onRefresh: store.loadFridge,
+            child: ListView(
+              padding: const EdgeInsets.all(Space.lg),
+              children: [
+                if (store.fridgeError != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: Space.md),
+                    child: Text('目前顯示的可能不是最新的：${store.fridgeError}', style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.error)),
+                  ),
+                if (_view == 'archive') ...[
+                  if (!store.archiveLoaded)
+                    store.archiveError == null
+                        ? const Padding(
+                            padding: EdgeInsets.all(Space.xl),
+                            child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                          )
+                        : StateMessageBody(icon: Icons.cloud_off_outlined, title: '載入失敗', note: store.archiveError)
+                  else if (store.fridgeArchive.isEmpty)
+                    const SizedBox.shrink()
+                  else ...[
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: IconButton(tooltip: '全部清除', onPressed: () => _confirmClear(store), icon: const Icon(Icons.delete_sweep_outlined)),
+                    ),
+                    for (final item in store.fridgeArchive) ...[
+                      _ArchiveTile(
+                        store: store,
+                        item: item,
+                        onClear: () => runWithFeedback(context, () => store.clearArchive(item), success: '已清除', describe: describeError),
+                      ),
+                      const SizedBox(height: Space.sm),
+                    ],
+                  ],
+                ] else ...[
+                  for (final item in items) ...[_ItemTile(store: store, item: item, onTap: () => _open(item)), const SizedBox(height: Space.sm)],
+                ],
+              ],
+            ),
           ),
         ),
       );

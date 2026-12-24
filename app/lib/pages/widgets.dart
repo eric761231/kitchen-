@@ -516,3 +516,19 @@ class InFlight {
     }
   }
 }
+
+/// 清單在上、主要動作固定在最下方（單手好按）
+class BottomAction extends StatelessWidget {
+  const BottomAction({super.key, required this.child, required this.action});
+  final Widget child;
+  final Widget action;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Expanded(child: child),
+      Padding(padding: const EdgeInsets.fromLTRB(Space.lg, Space.sm, Space.lg, Space.lg), child: action),
+    ],
+  );
+}

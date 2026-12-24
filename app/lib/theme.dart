@@ -37,8 +37,11 @@ const Color kAccent = Color(0xFFECEEF2);
 /// 深灰卡片上的次級面板／被強調的卡片底色
 const Color kPanelRaised = Color(0xFF353A45);
 
-/// 目前所在頁面的淺灰選取色（上字用 kInk）
-const Color kSelectedGray = Color(0xFFB9BECA);
+/// 側邊選單寬度：只夠圖示＋兩字標籤，避免佔滿手機畫面
+const double kDrawerWidth = 240;
+
+/// 最小觸控熱區
+const double kMinTapSize = 48;
 
 /// 毛玻璃：頁面上的半透明白。層次靠色塊，不畫邊線
 final Color kGlassFill = Colors.white.withValues(alpha: 0.06);
@@ -171,6 +174,7 @@ ThemeData buildTheme() {
       padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: Space.xs),
     ),
     scaffoldBackgroundColor: cs.surface,
+    drawerTheme: const DrawerThemeData(width: kDrawerWidth, backgroundColor: kCardGray),
     extensions: [StatusColors.from(cs)],
     // 頂欄：品牌橘底白字，一眼認得出是飽胃站
     appBarTheme: AppBarTheme(

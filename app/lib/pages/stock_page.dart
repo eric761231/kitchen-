@@ -93,22 +93,23 @@ class _StockPageState extends State<StockPage> {
             : StateMessage(icon: Icons.cloud_off_outlined, title: store.stockError!, actionLabel: '重試', onAction: store.loadStock);
       }
       return ContentWidth(
-        child: RefreshIndicator(
-          onRefresh: store.loadStock,
-          child: ListView(
-            padding: const EdgeInsets.all(Space.lg),
-            children: [
-              FilledButton.icon(onPressed: _edit, icon: const Icon(Icons.add), label: const Text('新增耗材')),
-              const SizedBox(height: Space.md),
-              for (final i in store.stock) ...[
-                _StockTile(
-                  item: i,
-                  onTap: () => _edit(i),
-                  onStep: (d) => _save(i.name, delta: d),
-                ),
-                const SizedBox(height: Space.sm),
+        child: BottomAction(
+          action: FilledButton.icon(onPressed: _edit, icon: const Icon(Icons.add), label: const Text('新增耗材')),
+          child: RefreshIndicator(
+            onRefresh: store.loadStock,
+            child: ListView(
+              padding: const EdgeInsets.all(Space.lg),
+              children: [
+                for (final i in store.stock) ...[
+                  _StockTile(
+                    item: i,
+                    onTap: () => _edit(i),
+                    onStep: (d) => _save(i.name, delta: d),
+                  ),
+                  const SizedBox(height: Space.sm),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       );
