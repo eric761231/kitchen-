@@ -37,6 +37,9 @@ const Color kAccent = Color(0xFFECEEF2);
 /// 深灰卡片上的次級面板／被強調的卡片底色
 const Color kPanelRaised = Color(0xFF353A45);
 
+/// 目前所在頁面的淺灰選取色（上字用 kInk）
+const Color kSelectedGray = Color(0xFFB9BECA);
+
 /// 毛玻璃：頁面上的半透明白。層次靠色塊，不畫邊線
 final Color kGlassFill = Colors.white.withValues(alpha: 0.06);
 

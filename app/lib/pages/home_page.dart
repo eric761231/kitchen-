@@ -203,7 +203,7 @@ class _HomePageState extends State<HomePage> {
   }
 }
 
-/// 頂部常用入口：圖示＋短文字，目前頁面用深黑實心標示
+/// 頂部常用入口：圖示＋短文字，目前頁面用淺灰實心標示
 class _QuickNav extends StatelessWidget {
   const _QuickNav({required this.selected, required this.badges, required this.items, required this.onSelect});
   final int selected;
@@ -225,14 +225,14 @@ class _QuickNav extends StatelessWidget {
                 builder: (context) {
                   final (index, icon, label) = items[i];
                   final on = selected == index;
-                  final fg = on ? theme.colorScheme.onPrimary : theme.colorScheme.onSurface;
+                  final fg = on ? kInk : theme.colorScheme.onSurface;
                   return Semantics(
                     button: true,
                     selected: on,
                     label: label,
                     excludeSemantics: true,
                     child: Material(
-                      color: on ? theme.colorScheme.primary : theme.colorScheme.surfaceContainer,
+                      color: on ? kSelectedGray : theme.colorScheme.surfaceContainer,
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.md)),
                       clipBehavior: Clip.antiAlias,
                       child: InkWell(
