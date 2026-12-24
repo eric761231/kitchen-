@@ -20,7 +20,7 @@ class FridgePage extends StatefulWidget {
 
 class _FridgePageState extends State<FridgePage> {
   static const double _photoEdge = 1600;
-  String _view = 'mine';
+  String _view = 'all';
   bool get _mine => _view == 'mine';
 
   @override
@@ -108,7 +108,24 @@ class _FridgePageState extends State<FridgePage> {
             padding: const EdgeInsets.all(Space.lg),
             children: [
               // 唯一的主要動作放在最上面：點一下就開相機（提示訊息也不會蓋住它）
-              FilledButton.icon(onPressed: _register, icon: const Icon(Icons.add_a_photo_outlined), label: const Text('登記物品')),
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.icon(onPressed: _register, icon: const Icon(Icons.add_a_photo_outlined), label: const Text('登記物品')),
+                  ),
+                  const SizedBox(width: Space.sm),
+                  IconButton.filledTonal(
+                    tooltip: _view == 'archive' ? '回到冰箱物品' : '歸檔：已拿走或丟掉',
+                    isSelected: _view == 'archive',
+                    onPressed: () {
+                      setState(() => _view = _view == 'archive' ? 'all' : 'archive');
+                      if (_view == 'archive') store.loadArchive();
+                    },
+                    icon: const Icon(Icons.inventory_2_outlined),
+                    selectedIcon: const Icon(Icons.kitchen_outlined),
+                  ),
+                ],
+              ),
               const SizedBox(height: Space.md),
               Builder(
                 builder: (context) {
@@ -126,19 +143,6 @@ class _FridgePageState extends State<FridgePage> {
                 },
               ),
               const SizedBox(height: Space.lg),
-              SegmentedButton<String>(
-                showSelectedIcon: false,
-                segments: const [
-                  ButtonSegment(value: 'mine', icon: Icon(Icons.person_outline), tooltip: '我的物品'),
-                  ButtonSegment(value: 'all', icon: Icon(Icons.groups_outlined), tooltip: '全部物品'),
-                  ButtonSegment(value: 'archive', icon: Icon(Icons.inventory_2_outlined), tooltip: '歸檔：已拿走或丟掉'),
-                ],
-                selected: {_view},
-                onSelectionChanged: (s) {
-                  setState(() => _view = s.first);
-                  if (_view == 'archive') store.loadArchive();
-                },
-              ),
               const SizedBox(height: Space.lg),
               if (store.fridgeError != null)
                 Padding(
