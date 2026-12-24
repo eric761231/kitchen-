@@ -37,8 +37,10 @@ const Color kAccent = Color(0xFFECEEF2);
 /// 深灰卡片上的次級面板／被強調的卡片底色
 const Color kPanelRaised = Color(0xFF353A45);
 
-/// 側邊選單寬度：只夠圖示＋兩字標籤，避免佔滿手機畫面
-const double kDrawerWidth = 240;
+/// 日曆格子維持炭灰底；人最多與休假只用狀態色文字，不整格塗亮色
+
+/// 側邊選單寬度：只夠標誌、圖示與短標籤，避免佔滿手機畫面
+const double kDrawerWidth = 176;
 
 /// 最小觸控熱區
 const double kMinTapSize = 48;

@@ -6,12 +6,9 @@ import '../catalog/catalog.dart';
 import '../chat/chat_store.dart';
 import '../chat/models.dart';
 import '../theme.dart';
-import 'calendar_sheets.dart';
 import 'widgets.dart';
 
-/// 月曆與點心：
-/// - 「月曆」分頁：誰哪天休假、每天在班人數，登記休假。
-/// - 「點心」分頁：依班表排出最多人上班的日子，挑一天、輸入要帶的餐點，大家看得到由誰提供。
+/// 行事曆與供餐同一頁：上半部看每天上班人數，下半部看誰供餐。
 class CalendarPage extends StatefulWidget {
   const CalendarPage({super.key, required this.session});
   final Session session;
@@ -44,115 +41,153 @@ class _CalendarPageState extends State<CalendarPage> {
 
   Future<void> _refresh() => Future.wait([_store.load(_month), _store.loadSnacks()]);
 
+  Future<void> _addMeal({DateTime? day}) async {
+    final now = today();
+    final date =
+        day ?? await showDatePicker(context: context, initialDate: now, firstDate: now, lastDate: now.add(const Duration(days: 365)), helpText: '選擇供餐日期');
+    if (date == null || !mounted) return;
+    await showMealSheet(context, _store, date);
+  }
+
   @override
-  Widget build(BuildContext context) => DefaultTabController(
-    length: 2,
-    child: Column(
-      children: [
-        const TabBar(
-          tabs: [
-            Tab(
-              icon: Tooltip(message: '月曆', child: Icon(Icons.calendar_month_outlined)),
-            ),
-            Tab(
-              icon: Tooltip(message: '點心', child: Icon(Icons.local_dining_outlined)),
-            ),
-          ],
-        ),
-        Expanded(
-          child: ListenableBuilder(
-            listenable: _store,
-            builder: (context, _) => TabBarView(
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _store,
+    builder: (context, _) {
+      final days = _store.month(_month);
+      if (days == null) {
+        return _store.error == null
+            ? const SkeletonList()
+            : StateMessage(icon: Icons.cloud_off_outlined, title: '載入失敗', note: _store.error, actionLabel: '重試', onAction: () => _store.load(_month));
+      }
+      final theme = Theme.of(context);
+      return ContentWidth(
+        child: BottomAction(
+          action: FilledButton.icon(onPressed: _addMeal, icon: const Icon(Icons.add), label: const Text('登記供餐')),
+          child: RefreshIndicator(
+            onRefresh: _refresh,
+            child: ListView(
+              padding: const EdgeInsets.all(Space.lg),
               children: [
-                _MonthTab(store: _store, month: _month, onMove: _go, onRefresh: _refresh),
-                _SnackTab(store: _store, onRefresh: _refresh),
+                DarkCard(
+                  child: Padding(
+                    padding: const EdgeInsets.all(Space.md),
+                    child: Column(
+                      children: [
+                        Row(
+                          children: [
+                            IconButton(tooltip: '上個月', onPressed: () => _go(-1), icon: const Icon(Icons.chevron_left)),
+                            Expanded(
+                              child: Text('${_month.year} 年 ${_month.month} 月', style: darkCardTheme(theme).textTheme.titleMedium, textAlign: TextAlign.center),
+                            ),
+                            IconButton(tooltip: '下個月', onPressed: () => _go(1), icon: const Icon(Icons.chevron_right)),
+                          ],
+                        ),
+                        const SizedBox(height: Space.sm),
+                        if (_store.error != null)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: Space.sm),
+                            child: Text('目前顯示的可能不是最新的：${_store.error}', style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.error)),
+                          ),
+                        Theme(
+                          data: theme,
+                          child: _Grid(
+                            month: _month,
+                            days: days,
+                            me: _store.me,
+                            onDayDoubleTap: (d) {
+                              if (d.date.isBefore(today())) return;
+                              if (d.snack != null) {
+                                ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${d.date.md} 已有供餐')));
+                                return;
+                              }
+                              _addMeal(day: d.date);
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: Space.sm),
+                Text('數字是上班人數。你休假的日子會標出來', style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+                const SizedBox(height: Space.xl),
+                const SectionTitle('供餐'),
+                const SizedBox(height: Space.md),
+                _MealSection(store: _store, days: days),
               ],
             ),
           ),
         ),
-      ],
-    ),
+      );
+    },
   );
 }
 
-// ---------- 月曆分頁 ----------
-
-class _MonthTab extends StatelessWidget {
-  const _MonthTab({required this.store, required this.month, required this.onMove, required this.onRefresh});
+class _MealSection extends StatelessWidget {
+  const _MealSection({required this.store, required this.days});
   final CalendarStore store;
-  final DateTime month;
-  final void Function(int) onMove;
-  final Future<void> Function() onRefresh;
+  final List<CalDay> days;
 
   @override
   Widget build(BuildContext context) {
-    final days = store.month(month);
-    if (days == null) {
-      return store.error == null
-          ? const SkeletonList()
-          : StateMessage(icon: Icons.cloud_off_outlined, title: '載入失敗', note: store.error, actionLabel: '重試', onAction: () => store.load(month));
-    }
     final theme = Theme.of(context);
-    return ContentWidth(
-      child: RefreshIndicator(
-        onRefresh: onRefresh,
-        child: ListView(
-          padding: const EdgeInsets.all(Space.lg),
-          children: [
-            Align(
-              alignment: Alignment.centerRight,
-              child: IconButton.filled(
-                tooltip: '登記休假',
-                onPressed: () => showLeaveSheet(context, store, initial: today()),
-                icon: const Icon(Icons.event_busy_outlined),
-              ),
-            ),
-            const SizedBox(height: Space.xl),
-            DarkCard(
-              child: Padding(
-                padding: const EdgeInsets.all(Space.md),
-                child: Column(
-                  children: [
-                    Row(
-                      children: [
-                        IconButton(tooltip: '上個月', onPressed: () => onMove(-1), icon: const Icon(Icons.chevron_left)),
-                        Expanded(
-                          child: Text('${month.year} 年 ${month.month} 月', style: darkCardTheme(theme).textTheme.titleMedium, textAlign: TextAlign.center),
-                        ),
-                        IconButton(tooltip: '下個月', onPressed: () => onMove(1), icon: const Icon(Icons.chevron_right)),
-                      ],
-                    ),
-                    const SizedBox(height: Space.sm),
-                    if (store.error != null)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: Space.sm),
-                        child: Text('目前顯示的可能不是最新的：${store.error}', style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.error)),
+    final meals = [
+      for (final d in days)
+        if (d.snack != null) d.snack!,
+    ];
+    if (meals.isEmpty) {
+      return const StateMessageBody(icon: Icons.restaurant_outlined, title: '這個月還沒有供餐');
+    }
+    final cs = theme.colorScheme;
+    Widget cell(String text, {TextStyle? style, int flex = 1}) => Expanded(
+      flex: flex,
+      child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: style),
+    );
+    return DarkCard(
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          for (final (n, sn) in meals.indexed)
+            Container(
+              constraints: const BoxConstraints(minHeight: 48),
+              padding: const EdgeInsets.symmetric(horizontal: Space.md),
+              color: n.isOdd ? cs.surfaceContainer : null,
+              child: Row(
+                children: [
+                  cell(sn.day.md, style: theme.textTheme.bodyMedium, flex: 2),
+                  cell(sn.item, style: theme.textTheme.bodyMedium, flex: 2),
+                  cell(sn.providerName, style: theme.textTheme.bodyMedium, flex: 3),
+                  Expanded(
+                    flex: 2,
+                    child: Text(
+                      sn.day.isBefore(today()) ? '完成' : '未完',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: sn.day.isBefore(today()) ? context.status.done.foreground : cs.onSurfaceVariant,
+                        fontWeight: FontWeight.w600,
                       ),
-                    // 日期格子用原本的淺色主題，深灰卡片上才有對比
-                    Theme(
-                      data: theme,
-                      child: _Grid(month: month, days: days, me: store.me, staff: store.staff(month) ?? 0, onTap: (d) => showDaySheet(context, store, d.date)),
                     ),
-                  ],
-                ),
+                  ),
+                  if (!sn.day.isBefore(today()) && (sn.providerId == store.me || store.isAdmin))
+                    IconButton(tooltip: '取消供餐', onPressed: () => _cancelMeal(context, store, sn), icon: const Icon(Icons.close))
+                  else
+                    const SizedBox(width: 48),
+                ],
               ),
             ),
-            const SizedBox(height: Space.lg),
-            const _Legend(),
-          ],
-        ),
+        ],
       ),
     );
   }
 }
 
+int _present(CalDay day) => day.presentAm < day.presentPm ? day.presentAm : day.presentPm;
+
 class _Grid extends StatelessWidget {
-  const _Grid({required this.month, required this.days, required this.me, required this.staff, required this.onTap});
+  const _Grid({required this.month, required this.days, required this.me, required this.onDayDoubleTap});
   final DateTime month;
   final List<CalDay> days;
   final String me;
-  final int staff;
-  final void Function(CalDay) onTap;
+  final void Function(CalDay) onDayDoubleTap;
 
   static const _weekdays = ['日', '一', '二', '三', '四', '五', '六'];
 
@@ -160,6 +195,11 @@ class _Grid extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final lead = month.weekday % 7; // 週日排第一欄
+    final working = days.where((d) => _present(d) > 0);
+    final maxPresent = working.fold<int>(0, (m, d) => _present(d) > m ? _present(d) : m);
+    final minWorking = working.fold<int>(maxPresent, (m, d) => _present(d) < m ? _present(d) : m);
+    // 休假造成的 0 人不算人數落差；上班日人數都一樣時不標「最多」
+    final markBusy = maxPresent > 0 && maxPresent > minWorking;
     return Column(
       children: [
         Row(
@@ -181,10 +221,10 @@ class _Grid extends StatelessWidget {
           physics: const NeverScrollableScrollPhysics(),
           mainAxisSpacing: Space.xs,
           crossAxisSpacing: Space.xs,
-          childAspectRatio: 0.78,
+          childAspectRatio: 0.92,
           children: [
             for (var i = 0; i < lead; i++) const SizedBox.shrink(),
-            for (final d in days) _Cell(day: d, me: me, staff: staff, onTap: () => onTap(d)),
+            for (final d in days) _Cell(day: d, me: me, busy: markBusy && _present(d) == maxPresent, onDoubleTap: () => onDayDoubleTap(d)),
           ],
         ),
       ],
@@ -192,54 +232,68 @@ class _Grid extends StatelessWidget {
   }
 }
 
-/// 月曆格：有人休假的日子底色變暖，一眼看出哪幾天人少；點心日有蛋糕圖示。
-class _Cell extends StatelessWidget {
-  const _Cell({required this.day, required this.me, required this.staff, required this.onTap});
+class _Cell extends StatefulWidget {
+  const _Cell({required this.day, required this.me, required this.busy, required this.onDoubleTap});
   final CalDay day;
   final String me;
-  final int staff;
-  final VoidCallback onTap;
+  final bool busy;
+  final VoidCallback onDoubleTap;
+
+  @override
+  State<_Cell> createState() => _CellState();
+}
+
+class _CellState extends State<_Cell> {
+  DateTime? _lastTap;
+
+  /// 語意層與格子本身可能各送一次點擊；太近的第二次略過，間隔內的第二次才算連點。
+  void _tap() {
+    final now = DateTime.now();
+    final last = _lastTap;
+    if (last != null && now.difference(last) < const Duration(milliseconds: 40)) return;
+    _lastTap = now;
+    if (last != null && now.difference(last) < const Duration(milliseconds: 600)) {
+      _lastTap = null;
+      widget.onDoubleTap();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = context.status;
+    final day = widget.day;
     final isToday = day.date == today();
-    final past = day.date.isBefore(today());
-    final weekend = day.date.weekday >= 6;
-    final mine = day.leaves.where((l) => l.userId == me).firstOrNull;
-    final present = day.presentAm < day.presentPm ? day.presentAm : day.presentPm;
-    final someoneAway = day.leaves.isNotEmpty;
-    final snack = day.snack;
-    final fg = isToday ? theme.colorScheme.onPrimary : theme.colorScheme.onSurface;
-    final semantics = [
-      '${day.date.month}月${day.date.day}日',
-      day.presentText,
-      if (mine != null) '你${mine.partLabel}休假',
-      if (day.leaves.isNotEmpty) '${day.leaves.length}人休假',
-      if (snack != null) '${snack.providerName}提供${snack.item}',
-    ].join('，');
+    final present = _present(day);
+    final busy = widget.busy;
+    final myLeave = day.leaves.any((l) => l.userId == widget.me);
+    final tone = myLeave ? context.status.ordered : (busy ? context.status.done : null);
+    final fg = isToday ? kInk : theme.colorScheme.onSurface;
+    final sub = tone?.foreground ?? theme.colorScheme.onSurfaceVariant;
+    final canPlan = !day.date.isBefore(today());
+    final leaveText = myLeave ? '，你休假' : '';
+    final busyText = busy ? '，上班人數最多' : '';
     return Semantics(
-      button: true,
-      label: semantics,
+      button: canPlan,
+      label: '${day.date.month}月${day.date.day}日，上班 $present 人$busyText$leaveText${canPlan ? '，連點兩下可登記供餐' : ''}',
+      onTap: canPlan ? _tap : null,
       excludeSemantics: true,
-      child: Opacity(
-        opacity: past ? 0.5 : 1,
-        child: Material(
-          color: someoneAway && !weekend ? colors.pending.background : (weekend ? theme.colorScheme.surface : theme.colorScheme.surfaceContainer),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.md)),
-          child: InkWell(
-            customBorder: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.md)),
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: Space.xs),
+      child: Material(
+        color: tone?.background ?? theme.colorScheme.surfaceContainer,
+        borderRadius: BorderRadius.circular(Radii.md),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(Radii.md),
+          onTap: canPlan ? _tap : null,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: Space.xs),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
               child: Column(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  DecoratedBox(
-                    decoration: BoxDecoration(color: isToday ? theme.colorScheme.primary : Colors.transparent, shape: BoxShape.circle),
-                    child: SizedBox.square(
-                      dimension: Space.xl,
+                  SizedBox.square(
+                    dimension: Space.xl,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(color: isToday ? theme.colorScheme.primary : null, shape: BoxShape.circle),
                       child: Center(
                         child: Text(
                           '${day.date.day}',
@@ -248,263 +302,20 @@ class _Cell extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (!weekend)
-                    Text(
-                      '$present/$staff',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: someoneAway ? colors.pending.foreground : theme.colorScheme.onSurfaceVariant,
-                        fontWeight: someoneAway ? FontWeight.w700 : null,
-                      ),
-                    ),
-                  SizedBox(
-                    height: Space.lg,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        if (mine != null) Icon(Icons.person_off_outlined, size: Space.lg, color: colors.pending.foreground),
-                        if (snack != null) Icon(Icons.local_dining, size: Space.lg, color: theme.colorScheme.tertiary),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _Legend extends StatelessWidget {
-  const _Legend();
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final style = theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
-    Widget item(Widget mark, String text) => Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        mark,
-        const SizedBox(width: Space.xs),
-        Text(text, style: style),
-      ],
-    );
-    return Wrap(
-      spacing: Space.lg,
-      runSpacing: Space.xs,
-      children: [
-        item(
-          DecoratedBox(
-            decoration: BoxDecoration(color: context.status.pending.background, borderRadius: BorderRadius.circular(Radii.sm)),
-            child: const SizedBox.square(dimension: Space.lg),
-          ),
-          '有人休假',
-        ),
-        item(Text('4/5', style: style?.copyWith(fontWeight: FontWeight.w700)), '在班人數／全部人數'),
-        item(Icon(Icons.person_off_outlined, size: Space.lg, color: context.status.pending.foreground), '你休假'),
-        item(Icon(Icons.local_dining, size: Space.lg, color: theme.colorScheme.tertiary), '點心日'),
-      ],
-    );
-  }
-}
-
-// ---------- 點心分頁 ----------
-
-class _SnackTab extends StatelessWidget {
-  const _SnackTab({required this.store, required this.onRefresh});
-  final CalendarStore store;
-  final Future<void> Function() onRefresh;
-
-  @override
-  Widget build(BuildContext context) {
-    if (!store.snacksLoaded) {
-      return store.snacksError == null
-          ? const SkeletonList()
-          : StateMessage(icon: Icons.cloud_off_outlined, title: '載入失敗', note: store.snacksError, actionLabel: '重試', onAction: store.loadSnacks);
-    }
-    final theme = Theme.of(context);
-    final muted = theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
-    final top = store.suggestions.take(4).toList();
-    return ContentWidth(
-      child: RefreshIndicator(
-        onRefresh: onRefresh,
-        child: ListView(
-          padding: const EdgeInsets.all(Space.lg),
-          children: [
-            const SectionTitle('最多人上班的日子'),
-            const SizedBox(height: Space.md),
-            if (top.isEmpty) Text('近期沒有可以安排的日子', style: muted),
-            // 只有第一名確實比後面的人多時才標「人最多」，全部一樣就不強調
-            for (final (i, s) in top.indexed) ...[
-              _SuggestionCard(store: store, s: s, best: i == 0 && top.length > 1 && s.present > top.last.present),
-              const SizedBox(height: Space.sm),
-            ],
-            const SizedBox(height: Space.xs),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Tooltip(
-                message: '選其他日期',
-                child: OutlinedButton(
-                  onPressed: () async {
-                    final now = today();
-                    final d = await showDatePicker(
-                      context: context,
-                      initialDate: now.add(const Duration(days: 1)),
-                      firstDate: now,
-                      lastDate: now.add(const Duration(days: 365)),
-                      helpText: '選擇點心日',
-                    );
-                    if (d != null && context.mounted) showSnackSheet(context, store, d);
-                  },
-                  child: const Icon(Icons.edit_calendar_outlined),
-                ),
-              ),
-            ),
-            const SizedBox(height: Space.xl),
-            const SectionTitle('已安排的點心'),
-            const SizedBox(height: Space.md),
-            if (store.scheduled.isEmpty)
-              Padding(
-                padding: const EdgeInsets.all(Space.xl),
-                child: Column(
-                  children: [
-                    Icon(Icons.local_dining_outlined, size: kStateIconSize, color: theme.colorScheme.onSurfaceVariant),
-                    const SizedBox(height: Space.sm),
-                    Text('還沒有人安排點心', style: muted),
-                  ],
-                ),
-              )
-            else
-              RecordTable(
-                itemLabel: '餐點',
-                rows: [
-                  for (final sn in store.scheduled)
-                    RecordRow(
-                      no: sn.no,
-                      icon: sn.icon,
-                      item: sn.item,
-                      employeeNo: sn.providerNo,
-                      person: sn.providerName,
-                      date: '${sn.day.month}/${sn.day.day}',
-                      ref: sn,
-                    ),
-                ],
-                trailingFor: (r) {
-                  final sn = r.ref! as SnackDay;
-                  return sn.providerId == store.me || store.isAdmin
-                      ? IconButton(tooltip: '取消這個點心日', onPressed: () => _cancelSnack(context, store, sn), icon: const Icon(Icons.delete_outline))
-                      : null;
-                },
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _SuggestionCard extends StatelessWidget {
-  const _SuggestionCard({required this.store, required this.s, required this.best});
-  final CalendarStore store;
-  final SnackSuggestion s;
-  final bool best;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = darkCardTheme(Theme.of(context));
-    final colors = context.status;
-    final full = s.present == s.staff;
-    return DarkCard(
-      color: best ? kPanelRaised : null,
-      child: Padding(
-        padding: const EdgeInsets.all(Space.md),
-        child: Row(
-          children: [
-            _DateBadge(date: s.date, highlight: best),
-            const SizedBox(width: Space.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Text('週${s.date.weekdayName}', style: theme.textTheme.titleMedium),
-                      if (best) ...[
-                        const SizedBox(width: Space.sm),
-                        DecoratedBox(
-                          decoration: BoxDecoration(color: colors.done.background, borderRadius: BorderRadius.circular(Radii.sm)),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: Space.sm, vertical: Space.xs),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.star_outline, size: Space.lg, color: colors.done.foreground),
-                                const SizedBox(width: Space.xs),
-                                Text(
-                                  '人最多',
-                                  style: theme.textTheme.labelMedium?.copyWith(color: colors.done.foreground, fontWeight: FontWeight.w600),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
                   const SizedBox(height: Space.xs),
-                  Row(
-                    children: [
-                      Icon(Icons.groups_outlined, size: Space.lg, color: theme.colorScheme.onSurfaceVariant),
-                      const SizedBox(width: Space.xs),
-                      Text(
-                        full ? '全員到齊 ${s.staff} 人' : '在班 ${s.present} / ${s.staff} 人',
-                        style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                      ),
-                    ],
+                  Text(
+                    busy ? '最多 $present人' : '$present人',
+                    style: theme.textTheme.labelMedium?.copyWith(color: sub, fontWeight: FontWeight.w600),
                   ),
+                  if (myLeave)
+                    Text(
+                      '休假',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.labelMedium?.copyWith(color: context.status.ordered.foreground, fontWeight: FontWeight.w600),
+                    ),
                 ],
               ),
             ),
-            IconButton.filled(
-              tooltip: '提供這天的點心',
-              style: primaryActionStyle(compact: false),
-              onPressed: () => showSnackSheet(context, store, s.date),
-              icon: const Icon(Icons.add),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// 日期方塊：月份小字、日期大字
-class _DateBadge extends StatelessWidget {
-  const _DateBadge({required this.date, this.highlight = false});
-  final DateTime date;
-  final bool highlight;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final bg = highlight ? theme.colorScheme.primary : theme.colorScheme.surfaceContainerHigh;
-    final fg = highlight ? theme.colorScheme.onPrimary : theme.colorScheme.onSurface;
-    return Semantics(
-      label: '${date.month}月${date.day}日',
-      excludeSemantics: true,
-      child: DecoratedBox(
-        decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(Radii.md)),
-        child: SizedBox(
-          width: 56,
-          height: 56,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text('${date.month}月', style: theme.textTheme.labelSmall?.copyWith(color: fg)),
-              Text('${date.day}', style: theme.textTheme.titleLarge?.copyWith(color: fg, height: 1.1)),
-            ],
           ),
         ),
       ),
@@ -512,19 +323,120 @@ class _DateBadge extends StatelessWidget {
   }
 }
 
-Future<void> _cancelSnack(BuildContext context, CalendarStore store, SnackDay snack) async {
+Future<void> showMealSheet(BuildContext context, CalendarStore store, DateTime date) async {
+  if (store.day(date) == null) await store.load(DateTime(date.year, date.month));
+  if (!context.mounted) return;
+  final done = await showModalBottomSheet<bool>(
+    context: context,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (_) => SafeArea(
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.lg + MediaQuery.viewInsetsOf(context).bottom),
+        child: ContentWidth(
+          child: _MealSheet(store: store, date: date),
+        ),
+      ),
+    ),
+  );
+  if (done == true && context.mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('已登記供餐')));
+  }
+}
+
+class _MealSheet extends StatefulWidget {
+  const _MealSheet({required this.store, required this.date});
+  final CalendarStore store;
+  final DateTime date;
+
+  @override
+  State<_MealSheet> createState() => _MealSheetState();
+}
+
+class _MealSheetState extends State<_MealSheet> {
+  PickedItem? _picked;
+  bool _busy = false;
+  String? _error;
+
+  Future<void> _save() async {
+    final picked = _picked;
+    if (picked == null) {
+      setState(() => _error = '請選一個餐點，或按＋輸入新的');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.store.createSnack(widget.date, picked.name, icon: picked.icon);
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = describeError(e);
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final present = widget.store.day(widget.date);
+    final count = present == null ? null : (present.presentAm < present.presentPm ? present.presentAm : present.presentPm);
+    final dayLeave = present?.leaves ?? const <LeaveEntry>[];
+    final meAway = dayLeave.any((l) => l.userId == widget.store.me);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('${widget.date.month}/${widget.date.day}（${widget.date.weekdayName}）供餐', style: theme.textTheme.titleLarge),
+        if (count != null) ...[
+          const SizedBox(height: Space.sm),
+          Text('當天上班 $count 人', style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+        ],
+        if (meAway) ...[
+          const SizedBox(height: Space.sm),
+          Text('你這天休假，可能無法供餐', style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.error)),
+        ] else if (dayLeave.isNotEmpty) ...[
+          const SizedBox(height: Space.sm),
+          Text('當天休假', style: theme.textTheme.bodyMedium?.copyWith(color: context.status.pending.foreground)),
+        ],
+        const SizedBox(height: Space.lg),
+        ItemChooser(
+          session: widget.store.session,
+          kind: 'snack',
+          onChanged: (p) => setState(() {
+            _picked = p;
+            _error = null;
+          }),
+        ),
+        if (_error != null) ...[const SizedBox(height: Space.md), Text(_error!, style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.error))],
+        const SizedBox(height: Space.lg),
+        FilledButton(
+          onPressed: _busy ? null : _save,
+          child: _busy ? const SizedBox.square(dimension: Space.xl, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('登記供餐'),
+        ),
+      ],
+    );
+  }
+}
+
+Future<void> _cancelMeal(BuildContext context, CalendarStore store, SnackDay snack) async {
   final ok = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
-      icon: const Icon(Icons.local_dining_outlined),
-      title: Text('取消 ${snack.day.md} 的點心？'),
-      content: Text('「${snack.item}」會從月曆移除，這天可以讓別人提供。'),
+      icon: const Icon(Icons.restaurant_outlined),
+      title: Text('取消 ${snack.day.month}/${snack.day.day} 的供餐？'),
+      content: Text('「${snack.item}」會從供餐列表移除，這天可以讓別人登記。'),
       actions: [
         TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('先不要')),
-        FilledButton(style: dangerActionStyle(Theme.of(context).colorScheme), onPressed: () => Navigator.pop(context, true), child: const Text('取消點心')),
+        FilledButton(style: dangerActionStyle(Theme.of(context).colorScheme), onPressed: () => Navigator.pop(context, true), child: const Text('取消供餐')),
       ],
     ),
   );
   if (ok != true || !context.mounted) return;
-  await runWithFeedback(context, () => store.cancelSnack(snack), success: '已取消', describe: describeError);
+  await runWithFeedback(context, () => store.cancelSnack(snack), success: '已取消供餐', describe: describeError);
 }

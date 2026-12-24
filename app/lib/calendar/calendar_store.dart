@@ -9,6 +9,7 @@ class LeaveEntry {
     : leaveId = j['leave_id'] as String,
       userId = j['user_id'] as String,
       userName = j['user_name'] as String,
+      role = j['role'] as String? ?? '',
       part = j['part'] as String,
       repeating = j['repeating'] as bool,
       multiDay = j['start_on'] != j['end_on'];
@@ -16,9 +17,12 @@ class LeaveEntry {
   final String leaveId;
   final String userId;
   final String userName;
+  final String role;
 
   /// full／am／pm
   final String part;
+
+  bool get isAdmin => role == 'admin';
   final bool repeating;
 
   /// 連續多天的休假
@@ -59,7 +63,7 @@ class SnackDay {
   /// 提供者的員工編號
   final String providerNo;
 
-  /// 提供者那天整天休假
+  /// 提供者那天有休假
   final bool providerAway;
 }
 
@@ -99,9 +103,10 @@ class CalDay {
 }
 
 class Member {
-  const Member(this.id, this.name);
+  const Member(this.id, this.name, [this.role = '']);
   final String id;
   final String name;
+  final String role;
 }
 
 extension DayText on DateTime {
@@ -152,7 +157,9 @@ class CalendarStore extends ChangeNotifier {
       final res = await _session.send('GET', '/api/calendar?month=${monthKey(m)}') as Map<String, dynamic>;
       _months[monthKey(m)] = [for (final d in res['days'] as List<dynamic>) CalDay.fromJson(d as Map<String, dynamic>)];
       _staff[monthKey(m)] = res['staff'] as int;
-      members = [for (final x in res['members'] as List<dynamic>) Member((x as Map<String, dynamic>)['id'] as String, x['name'] as String)];
+      members = [
+        for (final x in res['members'] as List<dynamic>) Member((x as Map<String, dynamic>)['id'] as String, x['name'] as String, x['role'] as String? ?? ''),
+      ];
       error = null;
     } catch (e) {
       error = describeError(e);

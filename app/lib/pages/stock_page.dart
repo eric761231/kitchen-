@@ -97,19 +97,26 @@ class _StockPageState extends State<StockPage> {
           action: FilledButton.icon(onPressed: _edit, icon: const Icon(Icons.add), label: const Text('新增耗材')),
           child: RefreshIndicator(
             onRefresh: store.loadStock,
-            child: ListView(
-              padding: const EdgeInsets.all(Space.lg),
-              children: [
-                for (final i in store.stock) ...[
-                  _StockTile(
-                    item: i,
-                    onTap: () => _edit(i),
-                    onStep: (d) => _save(i.name, delta: d),
+            child: store.stock.isEmpty
+                ? ListView(
+                    children: const [
+                      SizedBox(height: Space.xxl),
+                      StateMessageBody(icon: Icons.inventory_2_outlined, title: '還沒有耗材', note: '按下方「新增耗材」加入清單'),
+                    ],
+                  )
+                : ListView(
+                    padding: const EdgeInsets.all(Space.lg),
+                    children: [
+                      for (final i in store.stock) ...[
+                        _StockTile(
+                          item: i,
+                          onTap: () => _edit(i),
+                          onStep: (d) => _save(i.name, delta: d),
+                        ),
+                        const SizedBox(height: Space.sm),
+                      ],
+                    ],
                   ),
-                  const SizedBox(height: Space.sm),
-                ],
-              ],
-            ),
           ),
         ),
       );

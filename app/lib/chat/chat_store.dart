@@ -213,6 +213,10 @@ class ChatStore extends ChangeNotifier with WidgetsBindingObserver {
         _markActiveRead();
       case 'stock':
         if (stockLoaded) unawaited(loadStock());
+      case 'announcement':
+        if (announcementsLoaded) unawaited(loadAnnouncements());
+      case 'todo':
+        if (todosLoaded) unawaited(loadTodos());
       case 'task':
         _putTask(SupplyTask.fromJson(e['task'] as Map<String, dynamic>));
       case 'fridge':
@@ -254,6 +258,8 @@ class ChatStore extends ChangeNotifier with WidgetsBindingObserver {
     _changed();
     unawaited(loadTasks());
     unawaited(loadStock());
+    unawaited(loadAnnouncements());
+    unawaited(loadTodos());
     if (fridgeLoaded) unawaited(loadFridge());
     for (final r in rooms) {
       if (r.loaded) unawaited(_catchUp(r));
@@ -475,6 +481,84 @@ class ChatStore extends ChangeNotifier with WidgetsBindingObserver {
     final at = stock.indexWhere((i) => i.name == item.name);
     stock = at < 0 ? [...stock, item] : ([...stock]..[at] = item);
     _changed();
+  }
+
+  List<Announcement> announcements = const [];
+  bool announcementsLoaded = false;
+  String? announcementsError;
+
+  int get pendingAnnouncementCount => announcements.where((a) => a.isPending).length;
+
+  Future<void> loadAnnouncements() async {
+    try {
+      final res = await _session.send('GET', '/api/announcements') as Map<String, dynamic>;
+      announcements = [for (final j in res['items'] as List<dynamic>) Announcement.fromJson(j as Map<String, dynamic>)];
+      announcementsError = null;
+      announcementsLoaded = true;
+    } catch (e) {
+      announcementsError = describeError(e);
+    }
+    _changed();
+  }
+
+  Future<Announcement> createAnnouncement(String body) async {
+    final res = await _session.send('POST', '/api/announcements', body: {'body': body});
+    final item = Announcement.fromJson(res as Map<String, dynamic>);
+    announcements = [item, ...announcements.where((a) => a.id != item.id)];
+    announcementsLoaded = true;
+    announcementsError = null;
+    _changed();
+    return item;
+  }
+
+  Future<Announcement> setAnnouncementDone(Announcement item, {required bool done}) async {
+    final res = await _session.send('POST', '/api/announcements/${item.id}/${done ? 'done' : 'reopen'}');
+    final updated = Announcement.fromJson(res as Map<String, dynamic>);
+    announcements = [
+      for (final a in announcements)
+        if (a.id == updated.id) updated else a,
+    ];
+    _changed();
+    return updated;
+  }
+
+  List<TodoItem> todos = const [];
+  bool todosLoaded = false;
+  String? todosError;
+
+  int get pendingTodoCount => todos.where((t) => t.isPending).length;
+
+  Future<void> loadTodos() async {
+    try {
+      final res = await _session.send('GET', '/api/todos') as Map<String, dynamic>;
+      todos = [for (final j in res['items'] as List<dynamic>) TodoItem.fromJson(j as Map<String, dynamic>)];
+      todosError = null;
+      todosLoaded = true;
+    } catch (e) {
+      todosError = describeError(e);
+    }
+    _changed();
+  }
+
+  Future<TodoItem> createTodo(String body) async {
+    final res = await _session.send('POST', '/api/todos', body: {'body': body});
+    final item = TodoItem.fromJson(res as Map<String, dynamic>);
+    todos = [item, ...todos.where((t) => t.id != item.id)];
+    todosLoaded = true;
+    todosError = null;
+    _changed();
+    return item;
+  }
+
+  Future<TodoItem> setTodoDone(TodoItem item, {required bool done}) async {
+    final res = await _session.send('POST', '/api/todos/${item.id}/${done ? 'done' : 'reopen'}');
+    final updated = TodoItem.fromJson(res as Map<String, dynamic>);
+    todos = [
+      for (final t in todos)
+        if (t.id == updated.id) updated else t,
+    ];
+    _changed();
+    return updated;
   }
 
   Future<void> loadTasks() async {

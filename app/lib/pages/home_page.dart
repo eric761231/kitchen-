@@ -8,6 +8,7 @@ import '../theme.dart';
 import '../chat/chat_store.dart';
 import '../push/push.dart';
 import '../push/push_controller.dart';
+import 'announce_page.dart';
 import 'calendar_page.dart';
 import 'chat_page.dart';
 import 'fridge_page.dart';
@@ -16,7 +17,7 @@ import 'widgets.dart';
 import 'stock_page.dart';
 import 'todo_page.dart';
 
-/// 主畫面：聊天是首頁；冰箱、耗材、行程、待辦收在左上角的漢堡選單。
+/// 主畫面：聊天是首頁；冰箱、耗材、行事曆、待辦、佈達收在左上角的漢堡選單。
 class HomePage extends StatefulWidget {
   const HomePage({super.key, required this.session});
   final Session session;
@@ -36,14 +37,16 @@ class _HomePageState extends State<HomePage> {
   late final _push = PushController(widget.session);
   final _scaffold = GlobalKey<ScaffoldState>();
   int _index = 0;
+  int _beforeSettings = 0;
 
   // 順序＝IndexedStack 的順序
   static const _dests = [
     _Dest(Icons.chat_bubble_outline, '聊天'),
     _Dest(Icons.kitchen_outlined, '冰箱'),
     _Dest(Icons.inventory_2_outlined, '耗材'),
-    _Dest(Icons.calendar_month_outlined, '行程'),
+    _Dest(Icons.calendar_month_outlined, '行事曆'),
     _Dest(Icons.checklist, '待辦'),
+    _Dest(Icons.campaign_outlined, '佈達'),
     _Dest(Icons.settings_outlined, '設定'),
   ];
 
@@ -72,10 +75,20 @@ class _HomePageState extends State<HomePage> {
     _store.setReading(index == 0);
   }
 
+  void _toggleSettings() {
+    if (_index == 6) {
+      _select(_beforeSettings);
+    } else {
+      _beforeSettings = _index;
+      _select(6);
+    }
+  }
+
   /// 各項目的徽章數字
   List<int> _badges() {
-    final todo = _store.isHandler ? _store.openTasks.length : 0; // 只有採買人要處理通報
-    return [_store.group?.unread ?? 0, _store.fridgeAttention, _store.lowStockCount, 0, todo, 0];
+    final supply = _store.isHandler ? _store.openTasks.length : 0; // 只有採買人要處理通報
+    final todo = _store.pendingTodoCount + supply;
+    return [_store.group?.unread ?? 0, _store.fridgeAttention, _store.lowStockCount, 0, todo, _store.pendingAnnouncementCount, 0];
   }
 
   @override
@@ -86,7 +99,7 @@ class _HomePageState extends State<HomePage> {
       builder: (context, _) {
         final badges = _badges();
         // 漢堡上顯示選單內各頁未處理總數（含聊天未讀）
-        final menuTotal = [0, 1, 2, 3, 4].fold<int>(0, (a, i) => a + badges[i]);
+        final menuTotal = [0, 1, 2, 3, 4, 5].fold<int>(0, (a, i) => a + badges[i]);
         return Scaffold(
           key: _scaffold,
           appBar: AppBar(
@@ -103,14 +116,7 @@ class _HomePageState extends State<HomePage> {
                 icon: Badge.count(count: menuTotal, isLabelVisible: menuTotal > 0, child: const Icon(Icons.menu)),
               ),
             ),
-            title: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(_dests[_index].icon, size: 22, color: theme.colorScheme.onSurface),
-                const SizedBox(width: Space.sm),
-                Text(_dests[_index].label),
-              ],
-            ),
+            title: _index == 0 ? null : Text(_dests[_index].label, maxLines: 1, overflow: TextOverflow.ellipsis),
             actions: [
               if (_index != 0)
                 IconButton(
@@ -119,9 +125,9 @@ class _HomePageState extends State<HomePage> {
                   icon: Badge.count(count: badges[0], isLabelVisible: badges[0] > 0, child: const Icon(Icons.chat_bubble_outline)),
                 ),
               IconButton(
-                tooltip: '設定',
-                isSelected: _index == 5,
-                onPressed: () => _select(5),
+                tooltip: _index == 6 ? '關閉設定' : '設定',
+                isSelected: _index == 6,
+                onPressed: _toggleSettings,
                 icon: const Icon(Icons.settings_outlined),
                 selectedIcon: const Icon(Icons.settings),
               ),
@@ -138,15 +144,11 @@ class _HomePageState extends State<HomePage> {
                     padding: const EdgeInsets.fromLTRB(Space.sm, Space.xs, Space.xs, 0),
                     child: Align(
                       alignment: Alignment.centerRight,
-                      child: IconButton(
-                        tooltip: '收回選單',
-                        onPressed: () => _scaffold.currentState?.closeDrawer(),
-                        icon: const Icon(Icons.chevron_left),
-                      ),
+                      child: IconButton(tooltip: '收回選單', onPressed: () => _scaffold.currentState?.closeDrawer(), icon: const Icon(Icons.chevron_left)),
                     ),
                   ),
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(Space.lg, Space.sm, Space.lg, Space.lg),
+                    padding: const EdgeInsets.fromLTRB(Space.md, Space.sm, Space.md, Space.md),
                     child: Row(
                       children: [
                         const AppLogo(size: Space.xxl),
@@ -169,7 +171,7 @@ class _HomePageState extends State<HomePage> {
                       ],
                     ),
                   ),
-                  for (var i = 0; i <= 4; i++)
+                  for (var i = 0; i <= 5; i++)
                     _DrawerItem(
                       icon: _dests[i].icon,
                       label: _dests[i].label,
@@ -194,6 +196,7 @@ class _HomePageState extends State<HomePage> {
                   StockPage(store: _store),
                   CalendarPage(session: widget.session),
                   TodoPage(store: _store),
+                  AnnouncePage(store: _store),
                   SettingsPage(session: widget.session, push: _push),
                 ],
               ),
@@ -234,13 +237,20 @@ class _DrawerItem extends StatelessWidget {
             child: SizedBox(
               height: kMinTapSize,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: Space.md),
+                padding: const EdgeInsets.symmetric(horizontal: Space.sm),
                 child: Row(
                   children: [
-                    Badge.count(count: badge, isLabelVisible: badge > 0, child: Icon(icon, color: fg)),
-                    const SizedBox(width: Space.md),
+                    Badge.count(
+                      count: badge,
+                      isLabelVisible: badge > 0,
+                      child: Icon(icon, color: fg),
+                    ),
+                    const SizedBox(width: Space.sm),
                     Expanded(
-                      child: Text(label, style: theme.textTheme.titleSmall?.copyWith(color: fg, fontWeight: selected ? FontWeight.w700 : FontWeight.w600)),
+                      child: Text(
+                        label,
+                        style: theme.textTheme.titleSmall?.copyWith(color: fg, fontWeight: selected ? FontWeight.w700 : FontWeight.w600),
+                      ),
                     ),
                   ],
                 ),

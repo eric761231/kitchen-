@@ -393,16 +393,13 @@ class _Glow extends StatelessWidget {
   );
 }
 
-/// App 標誌：橘底湯鍋圖，與桌面圖示同一張
+/// App 標誌：去背湯鍋圖，不另加底色或圓角容器
 class AppLogo extends StatelessWidget {
   const AppLogo({super.key, required this.size});
   final double size;
 
   @override
-  Widget build(BuildContext context) => ClipRRect(
-    borderRadius: BorderRadius.circular(size * 0.22),
-    child: Image.asset('assets/logo.png', width: size, height: size, semanticLabel: '飽胃站'),
-  );
+  Widget build(BuildContext context) => Image.asset('assets/logo.png', width: size, height: size, semanticLabel: '飽胃站');
 }
 
 /// 手機專用游標：手指按下的地方出現亮米黃圓點，外圈帶細線光暈；放開後淡出。

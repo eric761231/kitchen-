@@ -267,3 +267,51 @@ class StockItem {
 
   bool get low => qty != null && qty! <= minQty;
 }
+
+/// 佈達事項；status 為 pending（待佈達）或 done（佈達完成）
+class Announcement {
+  Announcement.fromJson(Map<String, dynamic> j)
+    : id = j['id'] as String,
+      body = j['body'] as String,
+      status = j['status'] as String,
+      createdByName = j['created_by_name'] as String,
+      source = j['source'] as String,
+      doneByName = j['done_by_name'] as String?,
+      createdAt = DateTime.parse(j['created_at'] as String).toLocal(),
+      doneAt = j['done_at'] == null ? null : DateTime.parse(j['done_at'] as String).toLocal();
+
+  final String id;
+  final String body;
+  final String status;
+  final String createdByName;
+  final String source;
+  final String? doneByName;
+  final DateTime createdAt;
+  final DateTime? doneAt;
+
+  bool get isPending => status == 'pending';
+}
+
+/// 一般待辦；status 為 pending（待辦）或 done（完成）。與缺貨通報、佈達分開。
+class TodoItem {
+  TodoItem.fromJson(Map<String, dynamic> j)
+    : id = j['id'] as String,
+      body = j['body'] as String,
+      status = j['status'] as String,
+      createdByName = j['created_by_name'] as String,
+      source = j['source'] as String,
+      doneByName = j['done_by_name'] as String?,
+      createdAt = DateTime.parse(j['created_at'] as String).toLocal(),
+      doneAt = j['done_at'] == null ? null : DateTime.parse(j['done_at'] as String).toLocal();
+
+  final String id;
+  final String body;
+  final String status;
+  final String createdByName;
+  final String source;
+  final String? doneByName;
+  final DateTime createdAt;
+  final DateTime? doneAt;
+
+  bool get isPending => status == 'pending';
+}

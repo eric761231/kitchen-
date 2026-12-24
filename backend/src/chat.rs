@@ -261,7 +261,9 @@ async fn send_message(State(state): State<AppState>, user: AuthUser, Path(id): P
     }
     let (message, created) = insert_message(&state, id, Some((user.user_id, req.client_id)), Content::Text(body)).await?;
     if created {
-        notify_others(state, &message);
+        notify_others(state.clone(), &message);
+        crate::announcements::handle_chat_command(&state, user.user_id, message.seq, req.client_id, body).await;
+        crate::todos::handle_chat_command(&state, user.user_id, message.seq, req.client_id, body).await;
     }
     Ok(Json(message))
 }

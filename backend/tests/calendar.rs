@@ -60,6 +60,8 @@ async fn full_day_and_half_days_change_the_headcount() {
     // 3 人：阿美全天不在、阿寶上午不在、老闆下午不在
     assert_eq!((cal["present_am"].as_i64(), cal["present_pm"].as_i64()), (Some(1), Some(1)));
     assert_eq!(cal["leaves"].as_array().unwrap().len(), 3);
+    let boss_leave = cal["leaves"].as_array().unwrap().iter().find(|l| l["role"] == "admin").unwrap();
+    assert_eq!(boss_leave["part"], "pm");
     let other = day(&t, &amy, in_days(4)).await;
     assert_eq!((other["present_am"].as_i64(), other["present_pm"].as_i64()), (Some(3), Some(3)));
     assert_eq!(t.call("GET", "/api/calendar?month=2027-13", Some(&amy), None).await.0, StatusCode::BAD_REQUEST);

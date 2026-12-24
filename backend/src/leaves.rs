@@ -73,6 +73,7 @@ pub struct LeaveRow {
     pub id: Uuid,
     pub user_id: Uuid,
     pub user_name: String,
+    pub role: String,
     pub start_on: NaiveDate,
     pub end_on: NaiveDate,
     pub part: String,
@@ -120,6 +121,8 @@ pub struct LeaveDay {
     pub leave_id: Uuid,
     pub user_id: Uuid,
     pub user_name: String,
+    /// admin／buyer／member
+    pub role: String,
     /// full／am／pm
     pub part: String,
     pub repeating: bool,
@@ -151,7 +154,7 @@ pub async fn staff_count(db: &Db) -> AppResult<i64> {
 
 async fn load(db: &Db, from: NaiveDate, to: NaiveDate) -> AppResult<(Vec<LeaveRow>, HashMap<Uuid, HashSet<NaiveDate>>)> {
     let rows: Vec<LeaveRow> = sqlx::query_as(
-        "SELECT l.id, l.user_id, u.display_name AS user_name, l.start_on, l.end_on, l.part, l.repeat_until
+        "SELECT l.id, l.user_id, u.display_name AS user_name, u.role, l.start_on, l.end_on, l.part, l.repeat_until
          FROM leaves l JOIN users u ON u.id = l.user_id
          WHERE l.cancelled_at IS NULL AND u.disabled_at IS NULL AND l.start_on <= ?2 AND COALESCE(l.repeat_until, l.end_on) >= ?1
          ORDER BY l.start_on, u.display_name",
@@ -179,6 +182,7 @@ pub async fn leaves_by_day(db: &Db, from: NaiveDate, to: NaiveDate) -> AppResult
                 leave_id: row.id,
                 user_id: row.user_id,
                 user_name: row.user_name.clone(),
+                role: row.role.clone(),
                 part: row.part.clone(),
                 repeating: row.repeat_until.is_some(),
                 start_on: row.start_on,
@@ -231,14 +235,15 @@ async fn calendar(State(state): State<AppState>, _user: AuthUser, Query(q): Quer
         let leaves = by_day.remove(&day).unwrap_or_default();
         let (am, pm) = presence(staff, &leaves);
         let snack = snacks.remove(&day).map(|s| {
-            let away = leaves.iter().any(|l| l.user_id == s.provider_id && l.part == "full");
+            let away = leaves.iter().any(|l| l.user_id == s.provider_id);
             json!({ "id": s.id, "day": s.day, "provider_id": s.provider_id, "provider_name": s.provider_name, "item": s.item, "no": s.no, "icon": s.icon, "provider_no": s.provider_no, "provider_away": away })
         });
         days.push(json!({ "date": day, "leaves": leaves, "present_am": am, "present_pm": pm, "snack": snack }));
         day = day.succ_opt().expect("in range");
     }
-    let members: Vec<(Uuid, String)> = sqlx::query_as("SELECT id, display_name FROM users WHERE disabled_at IS NULL ORDER BY display_name").fetch_all(&state.db).await?;
-    let members: Vec<Value> = members.into_iter().map(|(id, name)| json!({ "id": id, "name": name })).collect();
+    let members: Vec<(Uuid, String, String)> =
+        sqlx::query_as("SELECT id, display_name, role FROM users WHERE disabled_at IS NULL ORDER BY display_name").fetch_all(&state.db).await?;
+    let members: Vec<Value> = members.into_iter().map(|(id, name, role)| json!({ "id": id, "name": name, "role": role })).collect();
     Ok(Json(json!({ "month": format!("{:04}-{:02}", first.year(), first.month()), "staff": staff, "members": members, "today": today(), "days": days })))
 }
 
@@ -298,7 +303,16 @@ async fn create(State(state): State<AppState>, user: AuthUser, Json(req): Json<C
     }
 
     // 自己同一天已經有重疊時段的休假就不能再登記（全日與任何時段重疊；上午加下午可以並存）
-    let new = LeaveRow { id: Uuid::new_v4(), user_id: for_user, user_name: String::new(), start_on: req.start_on, end_on, part: req.part.clone(), repeat_until: req.repeat_until };
+    let new = LeaveRow {
+        id: Uuid::new_v4(),
+        user_id: for_user,
+        user_name: String::new(),
+        role: String::new(),
+        start_on: req.start_on,
+        end_on,
+        part: req.part.clone(),
+        repeat_until: req.repeat_until,
+    };
     let last = new.last_day();
     let wanted = occurrences(&new, &HashSet::new(), req.start_on, last);
     let (rows, skips) = load(&state.db, req.start_on, last).await?;
@@ -332,7 +346,7 @@ struct CancelQuery {
 async fn cancel(State(state): State<AppState>, user: AuthUser, Path(id): Path<Uuid>, Query(q): Query<CancelQuery>) -> AppResult<Json<Value>> {
     let today = today();
     let row: Option<LeaveRow> = sqlx::query_as(
-        "SELECT l.id, l.user_id, u.display_name AS user_name, l.start_on, l.end_on, l.part, l.repeat_until
+        "SELECT l.id, l.user_id, u.display_name AS user_name, u.role, l.start_on, l.end_on, l.part, l.repeat_until
          FROM leaves l JOIN users u ON u.id = l.user_id WHERE l.id = ?1 AND l.cancelled_at IS NULL",
     )
     .bind(id)
@@ -382,7 +396,16 @@ mod tests {
     }
 
     fn row(start: NaiveDate, end: NaiveDate, part: &str, repeat: Option<NaiveDate>) -> LeaveRow {
-        LeaveRow { id: Uuid::nil(), user_id: Uuid::nil(), user_name: "x".into(), start_on: start, end_on: end, part: part.into(), repeat_until: repeat }
+        LeaveRow {
+            id: Uuid::nil(),
+            user_id: Uuid::nil(),
+            user_name: "x".into(),
+            role: "member".into(),
+            start_on: start,
+            end_on: end,
+            part: part.into(),
+            repeat_until: repeat,
+        }
     }
 
     #[test]
@@ -415,7 +438,16 @@ mod tests {
     }
 
     fn leave(user: u128, part: &str) -> LeaveDay {
-        LeaveDay { leave_id: Uuid::nil(), user_id: Uuid::from_u128(user), user_name: String::new(), part: part.into(), repeating: false, start_on: NaiveDate::MIN, end_on: NaiveDate::MIN }
+        LeaveDay {
+            leave_id: Uuid::nil(),
+            user_id: Uuid::from_u128(user),
+            user_name: String::new(),
+            role: "member".into(),
+            part: part.into(),
+            repeating: false,
+            start_on: NaiveDate::MIN,
+            end_on: NaiveDate::MIN,
+        }
     }
 
     #[test]

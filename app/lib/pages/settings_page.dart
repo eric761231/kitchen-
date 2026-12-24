@@ -233,14 +233,14 @@ class _ProfileSheetState extends State<_ProfileSheet> {
             autofocus: true,
             maxLength: 50,
             textInputAction: TextInputAction.next,
-            decoration: const InputDecoration(hintText: '顯示名稱', prefixIcon: Icon(Icons.badge_outlined), counterText: ''),
+            decoration: const InputDecoration(labelText: '顯示名稱', prefixIcon: Icon(Icons.badge_outlined), counterText: ''),
           ),
           const SizedBox(height: Space.md),
           TextField(
             controller: _no,
             maxLength: 20,
             onSubmitted: (_) => _save(),
-            decoration: const InputDecoration(hintText: '員工編號（可留空）', prefixIcon: Icon(Icons.numbers), counterText: ''),
+            decoration: const InputDecoration(labelText: '員工編號（可留空）', prefixIcon: Icon(Icons.numbers), counterText: ''),
           ),
           if (_error != null)
             Padding(
@@ -248,12 +248,9 @@ class _ProfileSheetState extends State<_ProfileSheet> {
               child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
             ),
           const SizedBox(height: Space.lg),
-          Tooltip(
-            message: '儲存',
-            child: FilledButton(
-              onPressed: _busy ? null : _save,
-              child: _busy ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.check),
-            ),
+          FilledButton(
+            onPressed: _busy ? null : _save,
+            child: _busy ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('儲存'),
           ),
         ],
       ),
@@ -323,21 +320,21 @@ class _PasswordSheetState extends State<_PasswordSheet> {
             obscureText: true,
             autofocus: true,
             textInputAction: TextInputAction.next,
-            decoration: const InputDecoration(hintText: '舊密碼', prefixIcon: Icon(Icons.lock_outline)),
+            decoration: const InputDecoration(labelText: '舊密碼', prefixIcon: Icon(Icons.lock_outline)),
           ),
           const SizedBox(height: Space.md),
           TextField(
             controller: _new,
             obscureText: true,
             textInputAction: TextInputAction.next,
-            decoration: const InputDecoration(hintText: '新密碼（至少 8 字）', prefixIcon: Icon(Icons.lock_reset)),
+            decoration: const InputDecoration(labelText: '新密碼（至少 8 字）', prefixIcon: Icon(Icons.lock_reset)),
           ),
           const SizedBox(height: Space.md),
           TextField(
             controller: _again,
             obscureText: true,
             onSubmitted: (_) => _save(),
-            decoration: const InputDecoration(hintText: '再輸入一次新密碼', prefixIcon: Icon(Icons.lock_reset)),
+            decoration: const InputDecoration(labelText: '再輸入一次新密碼', prefixIcon: Icon(Icons.lock_reset)),
           ),
           if (_error != null)
             Padding(
@@ -345,12 +342,9 @@ class _PasswordSheetState extends State<_PasswordSheet> {
               child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
             ),
           const SizedBox(height: Space.lg),
-          Tooltip(
-            message: '更新密碼',
-            child: FilledButton(
-              onPressed: _busy ? null : _save,
-              child: _busy ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.check),
-            ),
+          FilledButton(
+            onPressed: _busy ? null : _save,
+            child: _busy ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('更新密碼'),
           ),
         ],
       ),
