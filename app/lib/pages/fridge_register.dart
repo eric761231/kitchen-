@@ -1,6 +1,5 @@
-import 'dart:typed_data';
-
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../chat/chat_store.dart';
 import '../chat/models.dart';
@@ -29,6 +28,9 @@ class _RegisterSheet extends StatefulWidget {
   @override
   State<_RegisterSheet> createState() => _RegisterSheetState();
 }
+
+/// 冰箱常見品項
+const _commonNames = ['便當', '剩菜', '優格', '牛奶', '豆漿', '飲料', '起司', '雞蛋', '麵包', '蛋糕', '水果', '蔬菜', '醬料'];
 
 class _RegisterSheetState extends State<_RegisterSheet> {
   final _name = TextEditingController();
@@ -120,6 +122,9 @@ class _RegisterSheetState extends State<_RegisterSheet> {
     }
   }
 
+  List<String> _nameOptions() =>
+      {...widget.store.fridgeItems.map((i) => i.name), ...widget.store.fridgeArchive.map((i) => i.name), ..._commonNames}.where((n) => n.isNotEmpty).toList();
+
   String? _hint() {
     final s = _item?.suggestion;
     // 已經填了日期：只有「從標籤辨識出來」的才需要提醒使用者確認
@@ -171,23 +176,28 @@ class _RegisterSheetState extends State<_RegisterSheet> {
                               ),
                           ],
                         )
-                      : Semantics(label: '標籤照片', child: RemotePhoto(store: widget.store, path: item.image.thumbPath)),
+                      : Semantics(
+                          label: '標籤照片',
+                          child: RemotePhoto(store: widget.store, path: item.image.thumbPath),
+                        ),
                 ),
               ),
               const SizedBox(height: Space.lg),
               if (item == null) ...[
-                if (_error != null) ...[
-                  _ErrorLine(text: _error!),
-                  const SizedBox(height: Space.md),
-                  FilledButton(onPressed: _create, child: const Text('重試')),
-                ],
+                if (_error != null) ...[_ErrorLine(text: _error!), const SizedBox(height: Space.md), FilledButton(onPressed: _create, child: const Text('重試'))],
                 TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
               ] else ...[
-                TextField(
+                // 下拉挑常見品項或登記過的名稱；清單沒有的直接打字
+                DropdownMenu<String>(
                   controller: _name,
-                  maxLength: 30,
-                  textInputAction: TextInputAction.done,
-                  decoration: const InputDecoration(labelText: '物品名稱', hintText: '例如：優格', counterText: ''),
+                  expandedInsets: EdgeInsets.zero,
+                  menuHeight: 240,
+                  enableFilter: true,
+                  requestFocusOnTap: true,
+                  inputFormatters: [LengthLimitingTextInputFormatter(30)],
+                  label: const Text('物品名稱'),
+                  hintText: '點選或自行輸入',
+                  dropdownMenuEntries: [for (final n in _nameOptions()) DropdownMenuEntry(value: n, label: n)],
                 ),
                 const SizedBox(height: Space.md),
                 if (!editing)
@@ -225,11 +235,7 @@ class _RegisterSheetState extends State<_RegisterSheet> {
                     spacing: Space.sm,
                     children: [
                       for (final d in item.suggestion!.candidates)
-                        ChoiceChip(
-                          label: Text('${d.year}/${d.month}/${d.day}'),
-                          selected: _date == d,
-                          onSelected: (_) => setState(() => _date = d),
-                        ),
+                        ChoiceChip(label: Text('${d.year}/${d.month}/${d.day}'), selected: _date == d, onSelected: (_) => setState(() => _date = d)),
                     ],
                   ),
                 ],
@@ -263,7 +269,9 @@ class _ErrorLine extends StatelessWidget {
       children: [
         Icon(Icons.error_outline, color: color),
         const SizedBox(width: Space.sm),
-        Expanded(child: Text(text, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: color))),
+        Expanded(
+          child: Text(text, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: color)),
+        ),
       ],
     );
   }

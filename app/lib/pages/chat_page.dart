@@ -105,7 +105,7 @@ class _ChatViewState extends State<ChatView> {
     }
     final items = [...room.messages, ...room.outbox];
     if (items.isEmpty) {
-      return const StateMessage(icon: Icons.chat_bubble_outline, title: '還沒有訊息', note: '在下方輸入，跟大家打聲招呼；小助手的提醒也會出現在這裡');
+      return const SizedBox.expand();
     }
     // 用 SelectionArea 而非 SelectableText：文字可選取，手機報讀功能也讀得到內容
     return SelectionArea(

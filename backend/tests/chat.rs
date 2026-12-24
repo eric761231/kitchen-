@@ -441,6 +441,18 @@ async fn step(t: &TestApp, token: &str, task: &Value, action: &str) -> (StatusCo
 }
 
 #[tokio::test]
+async fn report_without_photo_is_accepted() {
+    let t = setup().await;
+    let (amy, _) = t.onboard("amy", "member").await;
+    let path = format!("/api/supplies/{}/report", urlencoding("餐巾紙"));
+    let (s, b) = raw(&t, "POST", &path, Some(&amy), Vec::new()).await;
+    assert_eq!(s, StatusCode::OK);
+    let task: Value = serde_json::from_slice(&b).unwrap();
+    assert!(task["image_id"].is_null());
+    assert_eq!(task["status"], "pending");
+}
+
+#[tokio::test]
 async fn report_posts_card_and_notifies_only_buyers() {
     let t = setup().await;
     let (boss, _) = t.onboard("boss", "admin").await;

@@ -114,7 +114,7 @@ async fn list_tasks(State(state): State<AppState>, _user: AuthUser) -> AppResult
     Ok(Json(json!({ "items": crate::catalog::items(&state.db, "supply").await?, "tasks": tasks })))
 }
 
-/// 回報缺貨：請求內容就是剩餘量的照片。
+/// 回報缺貨：請求內容是剩餘量的照片，可以留空（不附照片）。
 async fn report(State(state): State<AppState>, user: AuthUser, Path(item): Path<String>, Query(q): Query<ReportQuery>, bytes: Bytes) -> AppResult<Json<TaskView>> {
     let item = crate::catalog::clean_name(&item, crate::catalog::MAX_NAME_CHARS)?;
     let known: Option<(i64,)> = sqlx::query_as("SELECT 1 FROM catalog_items WHERE kind = 'supply' AND name = ?1").bind(&item).fetch_optional(&state.db).await?;
@@ -128,11 +128,12 @@ async fn report(State(state): State<AppState>, user: AuthUser, Path(item): Path<
         return Err(already(&status));
     }
 
-    let image = media::store(&state.config.media_dir, bytes).await?;
+    let image = if bytes.is_empty() { None } else { Some(media::store(&state.config.media_dir, bytes).await?) };
+    let image_id = image.as_ref().map(|i| i.id);
     let icon = match crate::catalog::ensure_and_bump(&state.db, "supply", &item, q.icon.as_deref(), user.user_id).await {
         Ok(i) => i,
         Err(e) => {
-            media::remove(&state.config.media_dir, image.id).await;
+            discard(&state, image_id).await;
             return Err(e);
         }
     };
@@ -146,9 +147,9 @@ async fn report(State(state): State<AppState>, user: AuthUser, Path(item): Path<
     .bind(id)
     .bind(&item)
     .bind(user.user_id)
-    .bind(image.id)
-    .bind(image.width)
-    .bind(image.height)
+    .bind(image_id)
+    .bind(image.as_ref().map(|i| i.width))
+    .bind(image.as_ref().map(|i| i.height))
     .bind(now)
     .bind(&icon)
     .fetch_optional(&state.db)
@@ -157,11 +158,11 @@ async fn report(State(state): State<AppState>, user: AuthUser, Path(item): Path<
         Ok(Some(_)) => {}
         // 同時有人回報同一品項：資料庫擋下
         Ok(None) => {
-            media::remove(&state.config.media_dir, image.id).await;
+            discard(&state, image_id).await;
             return Err(AppError::Conflict(format!("{item}剛剛已經有人通報了")));
         }
         Err(e) => {
-            media::remove(&state.config.media_dir, image.id).await;
+            discard(&state, image_id).await;
             return Err(e.into());
         }
     }
@@ -173,6 +174,13 @@ async fn report(State(state): State<AppState>, user: AuthUser, Path(item): Path<
     let note = Notification::new(chat::ASSISTANT_NAME, &format!("{body}，請安排採買"), room);
     chat::spawn_push(state, PushTo::Handlers(Some(user.user_id)), note, message.seq);
     Ok(Json(task))
+}
+
+/// 通報沒建成：把剛存的照片刪掉
+async fn discard(state: &AppState, image: Option<Uuid>) {
+    if let Some(id) = image {
+        media::remove(&state.config.media_dir, id).await;
+    }
 }
 
 #[derive(Clone, Copy)]

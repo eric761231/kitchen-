@@ -9,7 +9,7 @@ import '../theme.dart';
 import 'tasks.dart';
 import 'widgets.dart';
 
-/// 耗材：點圖示 → 拍照 → 自動送出。已有通報的品項直接顯示進度，不會重複建單。
+/// 耗材：點圖示 → 按「確定回報」（照片可附可不附）。已有通報的品項直接顯示進度，不會重複建單。
 /// 右上角相機：先拍照，由辨識挑出品項（認不出就請使用者挑或新增）。
 class ReportPage extends StatefulWidget {
   const ReportPage({super.key, required this.store});
@@ -29,7 +29,7 @@ class _ReportPageState extends State<ReportPage> {
     if (!widget.store.tasksLoaded) widget.store.loadTasks();
   }
 
-  Future<void> _send(String item, Uint8List photo, {bool isNew = false, String? icon}) async {
+  Future<void> _send(String item, Uint8List? photo, {bool isNew = false, String? icon}) async {
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _busyItem = item);
     try {
@@ -42,13 +42,51 @@ class _ReportPageState extends State<ReportPage> {
     }
   }
 
+  /// 按「確定回報」才送出；照片是選填
   Future<void> _report(String item) async {
-    final photo = await takePhoto(context);
-    if (photo == null || !mounted) return;
+    Uint8List? photo;
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setSheet) => SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.lg),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('$item快用完了？', style: Theme.of(context).textTheme.titleLarge),
+                const SizedBox(height: Space.md),
+                if (photo != null) ...[
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(Radii.md),
+                    child: Image.memory(photo!, height: 160, fit: BoxFit.cover, semanticLabel: '附上的照片'),
+                  ),
+                  const SizedBox(height: Space.sm),
+                ],
+                TextButton.icon(
+                  onPressed: () async {
+                    final shot = await takePhoto(context);
+                    if (shot != null && context.mounted) setSheet(() => photo = shot);
+                  },
+                  icon: const Icon(Icons.photo_camera_outlined),
+                  label: Text(photo == null ? '附照片（可不附）' : '重拍'),
+                ),
+                const SizedBox(height: Space.sm),
+                FilledButton.icon(onPressed: () => Navigator.pop(context, true), icon: const Icon(Icons.check), label: const Text('確定回報')),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (ok != true || !mounted) return;
     await _send(item, photo);
   }
 
-  /// 新增耗材：名稱＋圖示，確認後用同一張照片通報
+  /// 新增耗材：名稱＋圖示，按確定就通報（辨識用過的照片一併附上）
   Future<void> _addNew({Uint8List? photo, String name = '', String? icon}) async {
     var n = name;
     var i = icon;
@@ -73,19 +111,14 @@ class _ReportPageState extends State<ReportPage> {
                 },
               ),
               const SizedBox(height: Space.lg),
-              Tooltip(
-                message: '新增並拍照回報',
-                child: FilledButton(onPressed: () => Navigator.pop(context, true), child: Icon(photo == null ? Icons.photo_camera_outlined : Icons.check)),
-              ),
+              FilledButton.icon(onPressed: () => Navigator.pop(context, true), icon: const Icon(Icons.check), label: const Text('確定回報')),
             ],
           ),
         ),
       ),
     );
     if (ok != true || n.isEmpty || !mounted) return;
-    final shot = photo ?? await takePhoto(context);
-    if (shot == null || !mounted) return;
-    await _send(n, shot, isNew: true, icon: i);
+    await _send(n, photo, isNew: true, icon: i);
   }
 
   Future<void> _scan() async {
@@ -172,7 +205,7 @@ class _ReportPageState extends State<ReportPage> {
                     icon: i.icon,
                     name: i.name,
                     busy: _busyItem == i.name,
-                    tooltip: store.openTaskFor(i.name) == null ? '${i.name}：拍照回報缺貨' : '${i.name}：查看進度',
+                    tooltip: store.openTaskFor(i.name) == null ? '${i.name}：回報缺貨' : '${i.name}：查看進度',
                     badge: store.openTaskFor(i.name) == null ? null : _StatusDot(status: store.openTaskFor(i.name)!.status),
                     onTap: _busyItem != null ? null : () => store.openTaskFor(i.name) == null ? _report(i.name) : _showProgress(i.name),
                   ),

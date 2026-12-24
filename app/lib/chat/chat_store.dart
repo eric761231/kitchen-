@@ -459,10 +459,10 @@ class ChatStore extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// 回報缺貨。同一品項已有通報時伺服器會拒絕，並說明目前狀態。
-  Future<SupplyTask> reportSupply(String item, Uint8List photo, {bool isNew = false, String? icon}) async {
+  Future<SupplyTask> reportSupply(String item, Uint8List? photo, {bool isNew = false, String? icon}) async {
     try {
       final q = isNew ? '?new=true${icon == null ? '' : '&icon=${Uri.encodeQueryComponent(icon)}'}' : '';
-      final res = await _session.upload('/api/supplies/${Uri.encodeComponent(item)}/report$q', photo);
+      final res = await _session.upload('/api/supplies/${Uri.encodeComponent(item)}/report$q', photo ?? Uint8List(0));
       final t = SupplyTask.fromJson(res as Map<String, dynamic>);
       _putTask(t);
       return t;
