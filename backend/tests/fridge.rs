@@ -365,3 +365,14 @@ async fn archive_lists_taken_and_discarded_items_newest_first() {
 async fn item_status(t: &TestApp, id: &str) -> String {
     sqlx::query_as::<_, (String,)>("SELECT status FROM fridge_items WHERE id = ?1").bind(uuid::Uuid::parse_str(id).unwrap()).fetch_one(&t.db).await.unwrap().0
 }
+
+#[tokio::test]
+async fn registering_without_a_photo_works() {
+    let t = setup().await;
+    let (amy, _) = t.onboard("amy", "member").await;
+    let (s, item) = raw(&t, "POST", "/api/fridge/draft?zone=fridge", &amy, Vec::new()).await;
+    assert_eq!(s, StatusCode::OK, "{item}");
+    assert!(item["image_id"].is_null() && item["image_width"].is_null());
+    let (s, saved) = confirm(&t, &amy, &item, "優格", Some(Local::now().date_naive())).await;
+    assert_eq!((s, saved["status"].as_str()), (StatusCode::OK, Some("active")), "{saved}");
+}

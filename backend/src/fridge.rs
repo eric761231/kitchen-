@@ -58,9 +58,10 @@ pub struct FridgeView {
     /// draft／review／active／taken／discarded
     pub status: String,
     pub expire_on: Option<NaiveDate>,
-    pub image_id: Uuid,
-    pub image_width: i64,
-    pub image_height: i64,
+    /// 沒附照片時三個欄位都是 None（資料庫裡寬高存 0）
+    pub image_id: Option<Uuid>,
+    pub image_width: Option<i64>,
+    pub image_height: Option<i64>,
     #[serde(skip)]
     ocr_json: Option<String>,
     /// 辨識結果（只有草稿與待確認的物品有）：state、date、confident、candidates
@@ -84,7 +85,7 @@ impl FridgeView {
 
 // 下面的 AssertSqlSafe 只組合本檔的常數，沒有任何使用者輸入。
 const SELECT_ITEM: &str = "SELECT f.id, f.owner_id, o.display_name AS owner_name, f.name, f.zone, f.status, f.expire_on,
-        f.image_id, f.image_width, f.image_height, f.ocr_json, f.ended_by, e.display_name AS ended_by_name, f.ended_at,
+        CASE WHEN f.image_width > 0 THEN f.image_id END AS image_id, NULLIF(f.image_width, 0) AS image_width, NULLIF(f.image_height, 0) AS image_height, f.ocr_json, f.ended_by, e.display_name AS ended_by_name, f.ended_at,
         f.created_at, f.updated_at
      FROM fridge_items f JOIN users o ON o.id = f.owner_id LEFT JOIN users e ON e.id = f.ended_by";
 
@@ -187,10 +188,16 @@ async fn create_draft(State(state): State<AppState>, user: AuthUser, Query(q): Q
     if drafts >= MAX_DRAFTS {
         return Err(AppError::Conflict("有太多還沒確認的照片，請先完成或取消其中幾張".into()));
     }
-    let image = media::store(&state.config.media_dir, bytes).await?;
+    // 內容是空的代表不附照片
+    let (image_id, width, height) = if bytes.is_empty() {
+        (Uuid::nil(), 0, 0)
+    } else {
+        let image = media::store(&state.config.media_dir, bytes).await?;
+        (image.id, image.width, image.height)
+    };
 
-    let suggestion = match state.config.ocr.read(&media::file(&state.config.media_dir, image.id, false)).await {
-        _ if !state.config.ocr.available() => json!({ "state": "off", "date": null, "confident": false, "candidates": [] }),
+    let suggestion = match state.config.ocr.read(&media::file(&state.config.media_dir, image_id, false)).await {
+        _ if width == 0 || !state.config.ocr.available() => json!({ "state": "off", "date": null, "confident": false, "candidates": [] }),
         None => json!({ "state": "failed", "date": null, "confident": false, "candidates": [] }),
         Some(text) => {
             let mut s = serde_json::to_value(crate::ocr::suggest(&text, today())).map_err(anyhow::Error::from)?;
@@ -208,15 +215,15 @@ async fn create_draft(State(state): State<AppState>, user: AuthUser, Query(q): Q
     .bind(id)
     .bind(user.user_id)
     .bind(&zone)
-    .bind(image.id)
-    .bind(image.width)
-    .bind(image.height)
+    .bind(image_id)
+    .bind(width)
+    .bind(height)
     .bind(suggestion.to_string())
     .bind(now)
     .execute(&state.db)
     .await;
     if let Err(e) = inserted {
-        media::remove(&state.config.media_dir, image.id).await;
+        media::remove(&state.config.media_dir, image_id).await;
         return Err(e.into());
     }
     Ok(Json(item_view(&state.db, id).await?))
@@ -340,10 +347,10 @@ async fn take(State(state): State<AppState>, user: AuthUser, Path(id): Path<Uuid
 async fn discard(State(state): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> AppResult<Json<FridgeView>> {
     let (item, changed) = end_item(&state, &user, id, "discarded", false).await?;
     if changed && item.owner_id != user.user_id {
-        // 別人替物主丟掉過期物品：讓物主知道東西去哪了
+        // 別人丟掉過期物品：在聊天貼出來，大家都知道東西去哪了
         let actor = display_name(&state.db, user.user_id).await?;
         let text = format!("{actor}把「{}」丟掉了（已過期）", item.name);
-        chat::post_assistant_message(&state, &text, Some(item.owner_id)).await?;
+        chat::post_assistant_message(&state, &text, None).await?;
     }
     Ok(Json(item))
 }
@@ -447,8 +454,8 @@ pub async fn sweep(state: &AppState, now: DateTime<Local>) -> AppResult<usize> {
         let posted = async {
             let room = chat::group_room(&state.db).await?;
             let (message, _) = chat::insert_message(state, room, None, Content::Fridge { id, body: &body }).await?;
-            let note = Notification::new(chat::ASSISTANT_NAME, &format!("你的「{name}」{when}"), room);
-            chat::spawn_push(state.clone(), PushTo::Only(owner), note, message.seq);
+            let note = Notification::new(chat::ASSISTANT_NAME, &body, room);
+            chat::spawn_push(state.clone(), PushTo::EveryoneExcept(None), note, message.seq);
             AppResult::Ok(())
         }
         .await;

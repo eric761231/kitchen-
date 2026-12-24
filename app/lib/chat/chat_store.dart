@@ -398,11 +398,11 @@ class ChatStore extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  /// 拍照後建立草稿並辨識標籤（可能要幾秒）
-  Future<FridgeItem> createDraft(Uint8List photo, String zone) async {
+  /// 建立草稿；有照片就順便辨識標籤（可能要幾秒），照片可以不附
+  Future<FridgeItem> createDraft(Uint8List? photo, String zone) async {
     _creatingDrafts++;
     try {
-      final res = await _session.upload('/api/fridge/draft?zone=$zone', photo);
+      final res = await _session.upload('/api/fridge/draft?zone=$zone', photo ?? Uint8List(0));
       final item = FridgeItem.fromJson(res as Map<String, dynamic>);
       _draftsInUse.add(item.id);
       _putFridge(item);

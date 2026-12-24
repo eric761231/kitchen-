@@ -104,13 +104,11 @@ class FridgeCard extends StatelessWidget {
   }
 
   Future<void> _discard(BuildContext context, FridgeItem i) async {
-    final mine = i.ownerId == store.me;
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         icon: const Icon(Icons.delete_outline),
         title: Text('丟掉「${i.name}」？'),
-        content: Text(mine ? '丟掉後無法復原。' : '丟掉後無法復原，物主${i.ownerName}會收到通知。'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
           FilledButton(style: dangerActionStyle(Theme.of(context).colorScheme), onPressed: () => Navigator.pop(context, true), child: const Text('丟掉')),
@@ -143,34 +141,36 @@ class FridgeCard extends StatelessWidget {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  SizedBox.square(
-                    dimension: kTaskThumbSize,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(Radii.sm),
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          RemotePhoto(store: store, path: i.image.thumbPath),
-                          Material(
-                            type: MaterialType.transparency,
-                            child: Semantics(
-                              button: true,
-                              label: '看${i.name}的照片',
-                              child: InkWell(
-                                onTap: () => Navigator.of(context).push(
-                                  MaterialPageRoute<void>(
-                                    fullscreenDialog: true,
-                                    builder: (_) => PhotoPage(store: store, image: i.image),
+                  if (i.image != null) ...[
+                    SizedBox.square(
+                      dimension: kTaskThumbSize,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(Radii.sm),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            RemotePhoto(store: store, path: i.image!.thumbPath),
+                            Material(
+                              type: MaterialType.transparency,
+                              child: Semantics(
+                                button: true,
+                                label: '看${i.name}的照片',
+                                child: InkWell(
+                                  onTap: () => Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      fullscreenDialog: true,
+                                      builder: (_) => PhotoPage(store: store, image: i.image!),
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: Space.md),
+                    const SizedBox(width: Space.md),
+                  ],
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,

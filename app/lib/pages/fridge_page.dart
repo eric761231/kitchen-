@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
 
 import '../chat/chat_store.dart';
 import '../chat/models.dart';
 import '../theme.dart';
 import 'fridge_card.dart';
 import 'fridge_register.dart';
-import 'photo.dart';
 import 'widgets.dart';
 
 /// 冰箱：看誰的東西快到期；右下角拍照登記新物品。點物品在底部面板處理（拿走／保留／丟掉）。
@@ -19,9 +17,7 @@ class FridgePage extends StatefulWidget {
 }
 
 class _FridgePageState extends State<FridgePage> {
-  static const double _photoEdge = 1600;
   String _view = 'all';
-  bool get _mine => _view == 'mine';
 
   @override
   void initState() {
@@ -31,17 +27,7 @@ class _FridgePageState extends State<FridgePage> {
 
   Future<void> _register() async {
     final messenger = ScaffoldMessenger.of(context);
-    final XFile? photo;
-    try {
-      photo = await ImagePicker().pickImage(source: ImageSource.camera, maxWidth: _photoEdge, maxHeight: _photoEdge, imageQuality: 85);
-    } catch (_) {
-      messenger.showSnackBar(const SnackBar(content: Text('無法開啟相機，請確認已允許使用相機')));
-      return;
-    }
-    if (photo == null || !mounted) return; // 使用者取消
-    final bytes = await photo.readAsBytes();
-    if (!mounted) return;
-    final saved = await showRegisterSheet(context, widget.store, photo: bytes);
+    final saved = await showRegisterSheet(context, widget.store);
     if (saved == true) messenger.showSnackBar(const SnackBar(content: Text('已登記')));
   }
 
@@ -51,7 +37,6 @@ class _FridgePageState extends State<FridgePage> {
       builder: (context) => AlertDialog(
         icon: const Icon(Icons.delete_sweep_outlined),
         title: const Text('清除歸檔？'),
-        content: const Text('只會清掉你放入或你處理的紀錄（管理者清全部），清掉後看不到了。'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('先不要')),
           FilledButton(style: dangerActionStyle(Theme.of(context).colorScheme), onPressed: () => Navigator.pop(context, true), child: const Text('清除')),
@@ -99,7 +84,7 @@ class _FridgePageState extends State<FridgePage> {
             : StateMessage(icon: Icons.cloud_off_outlined, title: '載入失敗', note: store.fridgeError, actionLabel: '重試', onAction: store.loadFridge);
       }
       final all = store.fridgeItems;
-      final items = _mine ? all.where((i) => i.ownerId == store.me).toList() : all;
+      final items = all;
       final theme = Theme.of(context);
       return ContentWidth(
         child: RefreshIndicator(
@@ -111,7 +96,7 @@ class _FridgePageState extends State<FridgePage> {
               Row(
                 children: [
                   Expanded(
-                    child: FilledButton.icon(onPressed: _register, icon: const Icon(Icons.add_a_photo_outlined), label: const Text('登記物品')),
+                    child: FilledButton.icon(onPressed: _register, icon: const Icon(Icons.add), label: const Text('登記')),
                   ),
                   const SizedBox(width: Space.sm),
                   IconButton.filledTonal(
@@ -126,23 +111,6 @@ class _FridgePageState extends State<FridgePage> {
                   ),
                 ],
               ),
-              const SizedBox(height: Space.md),
-              Builder(
-                builder: (context) {
-                  final colors = context.status;
-                  final active = all.where((i) => i.isOpen && i.status == 'active');
-                  final expired = active.where((i) => (i.daysLeft() ?? 1) < 0).length;
-                  final soon = active.where((i) => (i.daysLeft() ?? 99) >= 0 && (i.daysLeft() ?? 99) <= 3).length;
-                  return StatBand(
-                    tiles: [
-                      StatTile(icon: Icons.error_outline, label: '已過期', value: expired, tone: colors.danger),
-                      StatTile(icon: Icons.schedule, label: '3天內', value: soon, tone: colors.pending),
-                      StatTile(icon: Icons.check_circle_outline, label: '正常', value: active.length - expired - soon, tone: colors.done),
-                    ],
-                  );
-                },
-              ),
-              const SizedBox(height: Space.lg),
               const SizedBox(height: Space.lg),
               if (store.fridgeError != null)
                 Padding(
@@ -158,7 +126,7 @@ class _FridgePageState extends State<FridgePage> {
                         )
                       : StateMessageBody(icon: Icons.cloud_off_outlined, title: '載入失敗', note: store.archiveError)
                 else if (store.fridgeArchive.isEmpty)
-                  const StateMessageBody(icon: Icons.inventory_2_outlined, title: '還沒有歸檔的物品', note: '拿走或丟掉的物品會收在這裡')
+                  const SizedBox.shrink()
                 else ...[
                   Align(
                     alignment: Alignment.centerRight,
@@ -174,8 +142,6 @@ class _FridgePageState extends State<FridgePage> {
                   ],
                 ],
               ] else ...[
-                if (items.isEmpty)
-                  StateMessageBody(icon: Icons.kitchen_outlined, title: _mine ? '你還沒有登記物品' : '冰箱裡還沒有登記的物品', note: '把東西放進冰箱時，點上方「登記物品」拍下標籤，快到期會提醒你'),
                 for (final item in items) ...[_ItemTile(store: store, item: item, onTap: () => _open(item)), const SizedBox(height: Space.sm)],
               ],
             ],
@@ -202,14 +168,6 @@ class _ArchiveTile extends StatelessWidget {
         padding: const EdgeInsets.all(Space.md),
         child: Row(
           children: [
-            SizedBox.square(
-              dimension: kTaskThumbSize,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(Radii.sm),
-                child: RemotePhoto(store: store, path: item.image.thumbPath),
-              ),
-            ),
-            const SizedBox(width: Space.md),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -259,27 +217,19 @@ class _ItemTile extends StatelessWidget {
         padding: const EdgeInsets.all(Space.md),
         child: Row(
           children: [
-            SizedBox.square(
-              dimension: kTaskThumbSize,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(Radii.sm),
-                child: RemotePhoto(store: store, path: item.image.thumbPath),
-              ),
-            ),
-            const SizedBox(width: Space.md),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(item.name.isEmpty ? '（未命名）' : item.name, style: theme.textTheme.titleMedium),
-                  const SizedBox(height: Space.xs),
-                  ExpiryChip(item: item),
-                  const SizedBox(height: Space.xs),
-                  Text(itemSubtitle(item), style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+                  Text(
+                    [item.ownerName, if (item.expireOn != null) shortDay(item.expireOn!)].join('・'),
+                    style: theme.textTheme.labelMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                  ),
                 ],
               ),
             ),
-            const Icon(Icons.chevron_right),
+            ExpiryChip(item: item),
           ],
         ),
       ),

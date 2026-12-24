@@ -110,7 +110,7 @@ class FridgeItem {
     required this.name,
     required this.zone,
     required this.status,
-    required this.image,
+    this.image,
     required this.updatedAt,
     this.expireOn,
     this.suggestion,
@@ -126,7 +126,7 @@ class FridgeItem {
     zone: j['zone'] as String,
     status: j['status'] as String,
     expireOn: parseDay(j['expire_on'] as String?),
-    image: ChatImage(j['image_id'] as String, j['image_width'] as int, j['image_height'] as int),
+    image: j['image_id'] == null ? null : ChatImage(j['image_id'] as String, j['image_width'] as int, j['image_height'] as int),
     suggestion: j['suggestion'] == null ? null : DateSuggestion.fromJson(j['suggestion'] as Map<String, dynamic>),
     endedBy: j['ended_by'] as String?,
     endedByName: j['ended_by_name'] as String?,
@@ -144,7 +144,7 @@ class FridgeItem {
   /// draft（還沒確認）／review（到期日待確認）／active／taken／discarded
   final String status;
   final DateTime? expireOn;
-  final ChatImage image;
+  final ChatImage? image;
   final DateSuggestion? suggestion;
   final String? endedBy;
   final String? endedByName;
