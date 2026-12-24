@@ -177,7 +177,7 @@ class _NewItemFormState extends State<NewItemForm> {
             _notify();
           },
           decoration: InputDecoration(
-            hintText: widget.kind == 'supply' ? '新耗材名稱，例如：洗碗精' : '新餐點名稱，例如：蛋糕',
+            hintText: '名稱',
             counterText: '',
             prefixIcon: Padding(
               padding: const EdgeInsets.all(Space.md),

@@ -255,3 +255,15 @@ class ChatRoom {
     messages.insert(i, m);
   }
 }
+
+/// 耗材庫存；qty 為 null 代表還沒盤點
+class StockItem {
+  StockItem.fromJson(Map<String, dynamic> j) : name = j['name'] as String, icon = j['icon'] as String, qty = j['qty'] as int?, minQty = j['min_qty'] as int;
+
+  final String name;
+  final String icon;
+  final int? qty;
+  final int minQty;
+
+  bool get low => qty != null && qty! <= minQty;
+}

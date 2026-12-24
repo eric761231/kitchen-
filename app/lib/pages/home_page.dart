@@ -13,7 +13,7 @@ import 'chat_page.dart';
 import 'fridge_page.dart';
 import 'settings_page.dart';
 import 'widgets.dart';
-import 'report_page.dart';
+import 'stock_page.dart';
 import 'todo_page.dart';
 
 /// 主畫面：聊天是首頁；冰箱、耗材、行程、待辦收在左上角的漢堡選單。
@@ -75,7 +75,7 @@ class _HomePageState extends State<HomePage> {
   /// 各項目的徽章數字
   List<int> _badges() {
     final todo = _store.isHandler ? _store.openTasks.length : 0; // 只有採買人要處理通報
-    return [_store.group?.unread ?? 0, _store.fridgeAttention, 0, 0, todo, 0];
+    return [_store.group?.unread ?? 0, _store.fridgeAttention, _store.lowStockCount, 0, todo, 0];
   }
 
   @override
@@ -186,7 +186,7 @@ class _HomePageState extends State<HomePage> {
                       children: [
                         ChatView(store: _store, push: _push),
                         FridgePage(store: _store),
-                        ReportPage(store: _store),
+                        StockPage(store: _store),
                         CalendarPage(session: widget.session),
                         TodoPage(store: _store),
                         SettingsPage(session: widget.session, push: _push),

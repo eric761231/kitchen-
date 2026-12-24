@@ -211,6 +211,8 @@ class ChatStore extends ChangeNotifier with WidgetsBindingObserver {
           if (m.senderId != me) r.unread++;
         }
         _markActiveRead();
+      case 'stock':
+        if (stockLoaded) unawaited(loadStock());
       case 'task':
         _putTask(SupplyTask.fromJson(e['task'] as Map<String, dynamic>));
       case 'fridge':
@@ -251,6 +253,7 @@ class ChatStore extends ChangeNotifier with WidgetsBindingObserver {
     held.forEach(_apply);
     _changed();
     unawaited(loadTasks());
+    unawaited(loadStock());
     if (fridgeLoaded) unawaited(loadFridge());
     for (final r in rooms) {
       if (r.loaded) unawaited(_catchUp(r));
@@ -443,6 +446,36 @@ class ChatStore extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Session get session => _session;
+
+  List<StockItem> stock = const [];
+  bool stockLoaded = false;
+  String? stockError;
+
+  int get lowStockCount => stock.where((i) => i.low).length;
+
+  Future<void> loadStock() async {
+    try {
+      final res = await _session.send('GET', '/api/stock') as Map<String, dynamic>;
+      stock = [for (final j in res['items'] as List<dynamic>) StockItem.fromJson(j as Map<String, dynamic>)];
+      stockError = null;
+      stockLoaded = true;
+    } catch (e) {
+      stockError = describeError(e);
+    }
+    _changed();
+  }
+
+  Future<void> saveStock(String name, {int? qty, int? delta, int? minQty, bool isNew = false, String? icon}) async {
+    final res = await _session.send(
+      'PUT',
+      '/api/stock/${Uri.encodeComponent(name)}',
+      body: {'qty': ?qty, 'delta': ?delta, 'min_qty': ?minQty, 'new': isNew, 'icon': ?icon},
+    );
+    final item = StockItem.fromJson(res as Map<String, dynamic>);
+    final at = stock.indexWhere((i) => i.name == item.name);
+    stock = at < 0 ? [...stock, item] : ([...stock]..[at] = item);
+    _changed();
+  }
 
   Future<void> loadTasks() async {
     try {
