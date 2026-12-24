@@ -14,6 +14,8 @@ $env:WEB_DIR       = Join-Path $root 'app\build\web'
 $env:RUST_LOG      = 'info'
 $urlFile = Join-Path $data 'public-url.txt'
 if (Test-Path $urlFile) { $env:VAPID_SUBJECT = [IO.File]::ReadAllText($urlFile).Trim() }
+$corsFile = Join-Path $data 'cors-origin.txt'
+if (Test-Path $corsFile) { $env:CORS_ORIGIN = [IO.File]::ReadAllText($corsFile).Trim() }
 
 # 程式的訊息寫在 stderr，不能讓 PowerShell 當成錯誤中斷
 $ErrorActionPreference = 'Continue'

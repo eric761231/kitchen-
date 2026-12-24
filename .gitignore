@@ -1,6 +1,9 @@
 backend/target/
 deploy/.env
+deploy/pages/
+deploy/vm/package/
 app/build/
 app/.dart_tool/
 backend/data/
 flutter_*.log
+.wrangler/
