@@ -102,21 +102,22 @@ pub async fn ensure_and_bump(db: &Db, kind: &str, name: &str, icon: Option<&str>
         Some(i) => clean_icon(i)?,
         None => default_icon(kind, name).to_string(),
     };
-    sqlx::query("INSERT INTO catalog_items (id, kind, name, icon, created_by, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (kind, name) DO NOTHING")
-        .bind(Uuid::new_v4())
+    sqlx::query("INSERT IGNORE INTO catalog_items (id, kind, name, icon, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+        .bind(crate::db::id(Uuid::new_v4()))
         .bind(kind)
         .bind(name)
         .bind(&icon)
-        .bind(user)
-        .bind(Utc::now())
+        .bind(crate::db::id(user))
+        .bind(crate::db::ts(Utc::now()))
         .execute(db)
         .await?;
-    let (final_icon,): (String,) = sqlx::query_as("UPDATE catalog_items SET use_count = use_count + 1 WHERE kind = ?1 AND name = ?2 RETURNING icon").bind(kind).bind(name).fetch_one(db).await?;
+    sqlx::query("UPDATE catalog_items SET use_count = use_count + 1 WHERE kind = ? AND name = ?").bind(kind).bind(name).execute(db).await?;
+    let (final_icon,): (String,) = sqlx::query_as("SELECT icon FROM catalog_items WHERE kind = ? AND name = ?").bind(kind).bind(name).fetch_one(db).await?;
     Ok(final_icon)
 }
 
 pub async fn items(db: &Db, kind: &str) -> AppResult<Vec<CatalogItem>> {
-    Ok(sqlx::query_as("SELECT name, icon, use_count FROM catalog_items WHERE kind = ?1 ORDER BY use_count DESC, name").bind(kind).fetch_all(db).await?)
+    Ok(sqlx::query_as("SELECT name, icon, use_count FROM catalog_items WHERE kind = ? ORDER BY use_count DESC, name").bind(kind).fetch_all(db).await?)
 }
 
 async fn list(State(state): State<AppState>, _user: AuthUser, Path(kind): Path<String>) -> AppResult<Json<Value>> {
@@ -136,8 +137,8 @@ async fn add(State(state): State<AppState>, user: AuthUser, Path(kind): Path<Str
     let name = clean_name(&req.name, MAX_NAME_CHARS)?;
     ensure_and_bump(&state.db, &kind, &name, req.icon.as_deref(), user.user_id).await?;
     // 只是新增選項，不算「使用」
-    sqlx::query("UPDATE catalog_items SET use_count = MAX(use_count - 1, 0) WHERE kind = ?1 AND name = ?2").bind(&kind).bind(&name).execute(&state.db).await?;
-    let item: CatalogItem = sqlx::query_as("SELECT name, icon, use_count FROM catalog_items WHERE kind = ?1 AND name = ?2").bind(&kind).bind(&name).fetch_one(&state.db).await?;
+    sqlx::query("UPDATE catalog_items SET use_count = GREATEST(use_count - 1, 0) WHERE kind = ? AND name = ?").bind(&kind).bind(&name).execute(&state.db).await?;
+    let item: CatalogItem = sqlx::query_as("SELECT name, icon, use_count FROM catalog_items WHERE kind = ? AND name = ?").bind(&kind).bind(&name).fetch_one(&state.db).await?;
     Ok(Json(item))
 }
 

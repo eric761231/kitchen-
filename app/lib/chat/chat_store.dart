@@ -197,6 +197,12 @@ class ChatStore extends ChangeNotifier with WidgetsBindingObserver {
 
   void _apply(Map<String, dynamic> e) {
     switch (e['type']) {
+      case 'message_recalled':
+        final r = room(e['room_id'] as String);
+        if (r == null) return;
+        final seq = e['seq'] as int;
+        final i = r.messages.indexWhere((m) => m.seq == seq);
+        if (i >= 0) r.messages[i] = r.messages[i].asRecalled();
       case 'message':
         final raw = e['message'] as Map<String, dynamic>;
         final r = room(raw['room_id'] as String);
@@ -694,6 +700,16 @@ class ChatStore extends ChangeNotifier with WidgetsBindingObserver {
   void forgetImage(String path) => _images.remove(path);
 
   // ---------- 送出 ----------
+
+  /// 收回自己已送達的訊息。成功後先改本機畫面，其他人由即時事件更新。
+  Future<void> recall(ChatRoom r, ChatMessage m) async {
+    final seq = m.seq;
+    if (seq == null || m.senderId != me || m.recalled) return;
+    await _session.send('POST', '/api/rooms/${r.id}/messages/$seq/recall');
+    final i = r.messages.indexWhere((x) => x.seq == seq);
+    if (i >= 0) r.messages[i] = r.messages[i].asRecalled();
+    _changed();
+  }
 
   Future<void> send(ChatRoom r, String body) => _enqueue(r, body: body);
 

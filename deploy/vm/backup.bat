@@ -14,7 +14,12 @@ if not exist "data\jwt-secret.txt" (
 )
 
 set /p JWT_SECRET=<data\jwt-secret.txt
-set "DATABASE_PATH=%~dp0data\kitchen.db"
+if not exist "data\database.ini" (
+  echo 找不到 data\database.ini，請先執行 start.bat
+  pause
+  exit /b 1
+)
+set "DATABASE_INI=%~dp0data\database.ini"
 if not exist "backup" mkdir backup
 
 kitchen-backend.exe backup "%~dp0backup"

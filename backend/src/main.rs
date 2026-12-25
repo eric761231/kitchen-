@@ -17,7 +17,10 @@ async fn main() -> anyhow::Result<()> {
 
     let args: Vec<String> = std::env::args().skip(1).collect();
     let config = config::Config::from_env()?;
-    let db = open_db(&config.database_path).await?;
+    if let Some(ini) = &config.database_ini {
+        tracing::info!("資料庫設定：{}，帳號 {}", ini.display(), config.database_user);
+    }
+    let db = open_db(&config).await?;
 
     match args.first().map(String::as_str) {
         None | Some("serve") => serve(AppState::new(db, config).await?).await,
@@ -54,6 +57,11 @@ async fn main() -> anyhow::Result<()> {
 }
 
 async fn serve(state: AppState) -> anyhow::Result<()> {
+    if let Some(ini) = &state.config.database_ini {
+        tracing::info!("資料庫設定：{}", ini.display());
+    }
+    kitchen_backend::log_loaded_tables(&state.db, &kitchen_backend::db::database_label(&state.config), &state.config.load_tables).await?;
+    tracing::info!("目前連線用戶：無");
     kitchen_backend::spawn_scheduler(state.clone());
     let bind = state.config.bind_addr.clone();
     let cors = state.config.cors_origin.clone();

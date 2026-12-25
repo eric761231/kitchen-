@@ -10,6 +10,9 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 . $Settings
-$env:DATABASE_PATH = Join-Path $DataDir 'kitchen.db'
+$ini = Join-Path $DataDir 'database.ini'
+if (-not (Test-Path $ini)) { throw "找不到 $ini。後端只連接 MySQL，請填 host、port、user、password、database" }
+$env:DATABASE_INI  = $ini
+Remove-Item Env:DATABASE_PATH -ErrorAction SilentlyContinue
 $env:JWT_SECRET    = $JwtSecret
 if ($EmployeeNo) { & $BackendExe create-user $Username $DisplayName $Role $Password $EmployeeNo } else { & $BackendExe create-user $Username $DisplayName $Role $Password }

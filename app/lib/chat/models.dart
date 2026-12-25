@@ -172,6 +172,7 @@ class ChatMessage {
     this.fridgeItem,
     this.upload,
     this.error,
+    this.recalled = false,
   });
 
   factory ChatMessage.fromJson(Map<String, dynamic> j) => ChatMessage(
@@ -184,6 +185,7 @@ class ChatMessage {
     image: j['image_id'] == null ? null : ChatImage(j['image_id'] as String, j['image_width'] as int, j['image_height'] as int),
     task: j['task'] == null ? null : SupplyTask.fromJson(j['task'] as Map<String, dynamic>),
     fridgeItem: j['fridge_item'] == null ? null : FridgeItem.fromJson(j['fridge_item'] as Map<String, dynamic>),
+    recalled: j['recalled'] == true,
   );
 
   /// null 代表還沒送達伺服器
@@ -208,6 +210,19 @@ class ChatMessage {
 
   /// 送出失敗的原因；null 代表正在送出或已送達
   String? error;
+
+  /// 發送者已收回，畫面只顯示「已收回」
+  final bool recalled;
+
+  ChatMessage asRecalled() => ChatMessage(
+    seq: seq,
+    clientId: clientId,
+    senderId: senderId,
+    senderName: senderName,
+    body: '',
+    createdAt: createdAt,
+    recalled: true,
+  );
 }
 
 class ChatRoom {

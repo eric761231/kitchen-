@@ -35,8 +35,11 @@ pub fn router() -> Router<AppState> {
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct SnackView {
+    #[sqlx(try_from = "crate::db::DbUuid")]
     pub id: Uuid,
+    #[sqlx(try_from = "crate::db::DbDate")]
     pub day: NaiveDate,
+    #[sqlx(try_from = "crate::db::DbUuid")]
     pub provider_id: Uuid,
     pub provider_name: String,
     /// 餐點名稱
@@ -52,14 +55,14 @@ const SELECT_SNACK: &str = "SELECT s.id, s.day, s.assignee_id AS provider_id, u.
      FROM snack_days s JOIN users u ON u.id = s.assignee_id";
 
 async fn view(db: &Db, id: Uuid) -> AppResult<SnackView> {
-    sqlx::query_as(sqlx::AssertSqlSafe(format!("{SELECT_SNACK} WHERE s.id = ?1"))).bind(id).fetch_optional(db).await?.ok_or(AppError::NotFound)
+    sqlx::query_as(sqlx::AssertSqlSafe(format!("{SELECT_SNACK} WHERE s.id = ?"))).bind(crate::db::id(id)).fetch_optional(db).await?.ok_or(AppError::NotFound)
 }
 
 /// `from`～`to` 的點心日（不含已取消），以日期為鍵
 pub async fn in_range(db: &Db, from: NaiveDate, to: NaiveDate) -> AppResult<HashMap<NaiveDate, SnackView>> {
-    let rows: Vec<SnackView> = sqlx::query_as(sqlx::AssertSqlSafe(format!("{SELECT_SNACK} WHERE s.status <> 'cancelled' AND s.day BETWEEN ?1 AND ?2")))
-        .bind(from)
-        .bind(to)
+    let rows: Vec<SnackView> = sqlx::query_as(sqlx::AssertSqlSafe(format!("{SELECT_SNACK} WHERE s.status <> 'cancelled' AND s.day BETWEEN ? AND ?")))
+        .bind(crate::db::day(from))
+        .bind(crate::db::day(to))
         .fetch_all(db)
         .await?;
     Ok(rows.into_iter().map(|s| (s.day, s)).collect())
@@ -83,33 +86,46 @@ async fn create(State(state): State<AppState>, user: AuthUser, Json(req): Json<C
     if item.is_empty() || item.chars().count() > MAX_ITEM_CHARS {
         return Err(AppError::BadRequest(format!("請輸入要準備的餐點（1～{MAX_ITEM_CHARS} 字）")));
     }
+    let taken: Option<(i64,)> = sqlx::query_as("SELECT 1 FROM snack_days WHERE day = ? AND status <> 'cancelled'")
+        .bind(crate::db::day(req.day))
+        .fetch_optional(&state.db)
+        .await?;
+    if taken.is_some() {
+        return Err(AppError::Conflict("這天已經有人提供點心了".into()));
+    }
     let id = Uuid::new_v4();
     let now = Utc::now();
     let icon = crate::catalog::ensure_and_bump(&state.db, "snack", item, req.icon.as_deref(), user.user_id).await?;
-    let inserted: Option<(Uuid,)> = sqlx::query_as(
+    let inserted = sqlx::query(
         "INSERT INTO snack_days (id, day, assignee_id, note, status, created_by, created_at, updated_at, no, icon)
-         VALUES (?1, ?2, ?3, ?4, 'planned', ?3, ?5, ?5, (SELECT COALESCE(MAX(no), 0) + 1 FROM snack_days), ?6) ON CONFLICT (day) WHERE status <> 'cancelled' DO NOTHING RETURNING id",
+         VALUES (?, ?, ?, ?, 'planned', ?, ?, ?, (SELECT n FROM (SELECT COALESCE(MAX(no), 0) + 1 AS n FROM snack_days) AS seq), ?)",
     )
-    .bind(id)
-    .bind(req.day)
-    .bind(user.user_id)
+    .bind(crate::db::id(id))
+    .bind(crate::db::day(req.day))
+    .bind(crate::db::id(user.user_id))
     .bind(item)
-    .bind(now)
+    .bind(crate::db::id(user.user_id))
+    .bind(crate::db::ts(now))
+    .bind(crate::db::ts(now))
     .bind(&icon)
-    .fetch_optional(&state.db)
-    .await?;
-    if inserted.is_none() {
-        return Err(AppError::Conflict("這天已經有人提供點心了".into()));
+    .execute(&state.db)
+    .await;
+    match inserted {
+        Ok(_) => {}
+        Err(e) if e.as_database_error().is_some_and(|d| d.is_unique_violation()) => {
+            return Err(AppError::Conflict("這天已經有人提供點心了".into()));
+        }
+        Err(e) => return Err(e.into()),
     }
     Ok(Json(view(&state.db, id).await?))
 }
 
 /// 取消點心日：提供者本人或管理者
 async fn cancel(State(state): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> AppResult<Json<Value>> {
-    let changed = sqlx::query("UPDATE snack_days SET status = 'cancelled', updated_at = ?2 WHERE id = ?1 AND status <> 'cancelled' AND (assignee_id = ?3 OR ?4 = 1)")
-        .bind(id)
-        .bind(Utc::now())
-        .bind(user.user_id)
+    let changed = sqlx::query("UPDATE snack_days SET status = 'cancelled', updated_at = ? WHERE id = ? AND status <> 'cancelled' AND (assignee_id = ? OR ? = 1)")
+        .bind(crate::db::ts(Utc::now()))
+        .bind(crate::db::id(id))
+        .bind(crate::db::id(user.user_id))
         .bind(user.role == "admin")
         .execute(&state.db)
         .await?
@@ -167,17 +183,17 @@ pub async fn sweep(state: &AppState, now: DateTime<Local>) -> AppResult<usize> {
         return Ok(0);
     }
     let today = now.date_naive();
-    let due: Vec<(Uuid, String, String)> = sqlx::query_as(
+    let due: Vec<(crate::db::DbUuid, String, String)> = sqlx::query_as(
         "SELECT s.id, u.display_name, s.note FROM snack_days s JOIN users u ON u.id = s.assignee_id
-         WHERE s.status = 'planned' AND s.day = ?1 AND s.notified_stage IS NULL",
+         WHERE s.status = 'planned' AND s.day = ? AND s.notified_stage IS NULL",
     )
-    .bind(today)
+    .bind(crate::db::day(today))
     .fetch_all(&state.db)
     .await?;
     let mut sent = 0;
     for (id, name, item) in due {
         // 先認領再發：重複執行、同時執行都只會公布一次
-        let claimed = sqlx::query("UPDATE snack_days SET notified_stage = 'day' WHERE id = ?1 AND status = 'planned' AND notified_stage IS NULL").bind(id).execute(&state.db).await?.rows_affected();
+        let claimed = sqlx::query("UPDATE snack_days SET notified_stage = 'day' WHERE id = ? AND status = 'planned' AND notified_stage IS NULL").bind(crate::db::id(id.into())).execute(&state.db).await?.rows_affected();
         if claimed == 0 {
             continue;
         }
@@ -188,7 +204,7 @@ pub async fn sweep(state: &AppState, now: DateTime<Local>) -> AppResult<usize> {
             Ok(_) => sent += 1,
             Err(e) => {
                 tracing::error!("snack announcement failed: {e}");
-                sqlx::query("UPDATE snack_days SET notified_stage = NULL WHERE id = ?1").bind(id).execute(&state.db).await?;
+                sqlx::query("UPDATE snack_days SET notified_stage = NULL WHERE id = ?").bind(crate::db::id(id.into())).execute(&state.db).await?;
             }
         }
     }

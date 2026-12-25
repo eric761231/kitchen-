@@ -6,7 +6,7 @@ use axum::{
     extract::{Path, State},
     routing::{get, post},
 };
-use chrono::{DateTime, Duration, Utc};
+use chrono::{Duration, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -30,17 +30,21 @@ pub fn router() -> Router<AppState> {
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct TodoView {
+    #[sqlx(try_from = "crate::db::DbUuid")]
     pub id: Uuid,
     pub body: String,
     /// pending（待辦）／done（完成）
     pub status: String,
+    #[sqlx(try_from = "crate::db::DbUuid")]
     pub created_by: Uuid,
     pub created_by_name: String,
     pub source: String,
     pub done_by_name: Option<String>,
-    pub done_at: Option<DateTime<Utc>>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+        pub done_at: Option<crate::db::DbTime>,
+    #[sqlx(try_from = "crate::db::DbTime")]
+    pub created_at: crate::db::DbTime,
+    #[sqlx(try_from = "crate::db::DbTime")]
+    pub updated_at: crate::db::DbTime,
 }
 
 const SELECT: &str = "SELECT t.id, t.body, t.status, t.created_by, u.display_name AS created_by_name, t.source,
@@ -50,16 +54,16 @@ const SELECT: &str = "SELECT t.id, t.body, t.status, t.created_by, u.display_nam
      LEFT JOIN users d ON d.id = t.done_by";
 
 async fn view(db: &Db, id: Uuid) -> AppResult<TodoView> {
-    sqlx::query_as(sqlx::AssertSqlSafe(format!("{SELECT} WHERE t.id = ?1"))).bind(id).fetch_optional(db).await?.ok_or(AppError::NotFound)
+    sqlx::query_as(sqlx::AssertSqlSafe(format!("{SELECT} WHERE t.id = ?"))).bind(crate::db::id(id)).fetch_optional(db).await?.ok_or(AppError::NotFound)
 }
 
 async fn list(State(state): State<AppState>, _user: AuthUser) -> AppResult<Json<Value>> {
     let since = Utc::now() - Duration::days(KEEP_DONE_DAYS);
     let items: Vec<TodoView> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "{SELECT} WHERE t.status = 'pending' OR (t.status = 'done' AND t.done_at >= ?1)
+        "{SELECT} WHERE t.status = 'pending' OR (t.status = 'done' AND t.done_at >= ?)
          ORDER BY CASE t.status WHEN 'pending' THEN 0 ELSE 1 END, t.created_at DESC"
     )))
-    .bind(since)
+    .bind(crate::db::ts(since))
     .fetch_all(&state.db)
     .await?;
     Ok(Json(json!({ "items": items })))
@@ -90,15 +94,16 @@ async fn insert(
     let now = Utc::now();
     sqlx::query(
         "INSERT INTO todos (id, body, status, created_by, source, source_seq, source_client_id, created_at, updated_at)
-         VALUES (?1, ?2, 'pending', ?3, ?4, ?5, ?6, ?7, ?7)",
+         VALUES (?, ?, 'pending', ?, ?, ?, ?, ?, ?)",
     )
-    .bind(id)
+    .bind(crate::db::id(id))
     .bind(body)
-    .bind(created_by)
+    .bind(crate::db::id(created_by))
     .bind(source)
     .bind(source_seq)
-    .bind(source_client_id)
-    .bind(now)
+    .bind(crate::db::opt_id(source_client_id))
+    .bind(crate::db::ts(now))
+    .bind(crate::db::ts(now))
     .execute(db)
     .await?;
     view(db, id).await
@@ -113,10 +118,11 @@ async fn create_manual(State(state): State<AppState>, user: AuthUser, Json(req):
 
 async fn mark_done(State(state): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> AppResult<Json<TodoView>> {
     let now = Utc::now();
-    let updated = sqlx::query("UPDATE todos SET status = 'done', done_by = ?1, done_at = ?2, updated_at = ?2 WHERE id = ?3 AND status = 'pending'")
-        .bind(user.user_id)
-        .bind(now)
-        .bind(id)
+    let updated = sqlx::query("UPDATE todos SET status = 'done', done_by = ?, done_at = ?, updated_at = ? WHERE id = ? AND status = 'pending'")
+        .bind(crate::db::id(user.user_id))
+        .bind(crate::db::ts(now))
+        .bind(crate::db::ts(now))
+        .bind(crate::db::id(id))
         .execute(&state.db)
         .await?;
     if updated.rows_affected() == 0 {
@@ -132,9 +138,9 @@ async fn mark_done(State(state): State<AppState>, user: AuthUser, Path(id): Path
 
 async fn reopen(State(state): State<AppState>, _user: AuthUser, Path(id): Path<Uuid>) -> AppResult<Json<TodoView>> {
     let now = Utc::now();
-    let updated = sqlx::query("UPDATE todos SET status = 'pending', done_by = NULL, done_at = NULL, updated_at = ?1 WHERE id = ?2 AND status = 'done'")
-        .bind(now)
-        .bind(id)
+    let updated = sqlx::query("UPDATE todos SET status = 'pending', done_by = NULL, done_at = NULL, updated_at = ? WHERE id = ? AND status = 'done'")
+        .bind(crate::db::ts(now))
+        .bind(crate::db::id(id))
         .execute(&state.db)
         .await?;
     if updated.rows_affected() == 0 {

@@ -36,6 +36,23 @@ class _ChatViewState extends State<ChatView> {
     super.dispose();
   }
 
+  Future<void> _recall(ChatRoom room, ChatMessage message) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        icon: const Icon(Icons.undo),
+        title: const Text('收回這則訊息？'),
+        content: const Text('收回後，其他人只會看到「已收回」。'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
+          FilledButton(style: dangerActionStyle(Theme.of(context).colorScheme), onPressed: () => Navigator.pop(context, true), child: const Text('收回')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await runWithFeedback(context, () => widget.store.recall(room, message), success: '已收回', describe: describeError);
+  }
+
   void _send(ChatRoom room) {
     final text = _input.text.trim();
     if (text.isEmpty) return;
@@ -143,6 +160,7 @@ class _ChatViewState extends State<ChatView> {
                   room: room,
                   onRetry: () => widget.store.retry(room, m),
                   onDiscard: () => widget.store.discard(room, m),
+                  onRecall: () => _recall(room, m),
                 ),
               ],
             );
@@ -221,6 +239,7 @@ class _Bubble extends StatelessWidget {
     required this.room,
     required this.onRetry,
     required this.onDiscard,
+    required this.onRecall,
   });
   final ChatStore store;
   final ChatMessage message;
@@ -229,6 +248,7 @@ class _Bubble extends StatelessWidget {
   final ChatRoom room;
   final VoidCallback onRetry;
   final VoidCallback onDiscard;
+  final VoidCallback onRecall;
 
   Widget _meta(TextStyle? style) {
     if (message.seq == null) return Text('傳送中…', style: style);
@@ -306,7 +326,24 @@ class _Bubble extends StatelessWidget {
                     child: Align(
                       widthFactor: 1,
                       alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
-                      child: message.task != null
+                      child: message.recalled
+                          ? _Glass(
+                              glass: !mine && !assistant,
+                              color: background,
+                              radius: radius,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: Space.md, vertical: Space.sm),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.undo, color: foreground),
+                                    const SizedBox(width: Space.xs),
+                                    Text('已收回', style: theme.textTheme.bodyLarge?.copyWith(color: foreground)),
+                                  ],
+                                ),
+                              ),
+                            )
+                          : message.task != null
                           ? TaskCard(store: store, task: message.task!)
                           : message.fridgeItem != null
                           ? FridgeCard(store: store, item: message.fridgeItem!)
@@ -329,6 +366,8 @@ class _Bubble extends StatelessWidget {
               ],
             ),
           ),
+          if (mine && !failed && !message.recalled && message.seq != null)
+            TextButton(onPressed: onRecall, child: const Text('收回')),
           if (failed)
             Wrap(
               alignment: WrapAlignment.end,

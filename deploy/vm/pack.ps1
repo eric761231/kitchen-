@@ -23,6 +23,9 @@ Copy-Item $exe (Join-Path $Dest 'kitchen-backend.exe')
 Copy-Item (Join-Path $PSScriptRoot 'start.bat') $Dest
 Copy-Item (Join-Path $PSScriptRoot 'backup.bat') $Dest
 Copy-Item (Join-Path $PSScriptRoot 'create-user.bat') $Dest
+Copy-Item (Join-Path $PSScriptRoot 'import-mysql.bat') $Dest
+Copy-Item (Join-Path $PSScriptRoot 'database.ini') (Join-Path $Dest 'database.ini')
+Copy-Item (Join-Path $PSScriptRoot 'database.ini') (Join-Path $Dest 'data\database.ini')
 Copy-Item -Recurse (Join-Path $web '*') (Join-Path $Dest 'web')
 Copy-Item $secret (Join-Path $Dest 'data\jwt-secret.txt')
 
@@ -31,21 +34,9 @@ if (Test-Path $urlFile) { Copy-Item $urlFile (Join-Path $Dest 'data\public-url.t
 $corsFile = Join-Path $data 'cors-origin.txt'
 if (Test-Path $corsFile) { Copy-Item $corsFile (Join-Path $Dest 'data\cors-origin.txt') }
 
-$db = Join-Path $data 'kitchen.db'
-if (Test-Path $db) {
-    $env:JWT_SECRET = [IO.File]::ReadAllText($secret).Trim()
-    $env:DATABASE_PATH = $db
-    $tmp = Join-Path $env:TEMP ('kitchen-pack-' + [guid]::NewGuid().ToString('n'))
-    New-Item -ItemType Directory -Force $tmp | Out-Null
-    & $exe backup $tmp
-    if ($LASTEXITCODE -ne 0) { throw '資料庫備份失敗，無法打包現有資料' }
-    $packedDb = Get-ChildItem $tmp -Filter 'kitchen-*.db' | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-    if (-not $packedDb) { throw '備份完成但找不到資料庫檔' }
-    Copy-Item $packedDb.FullName (Join-Path $Dest 'data\kitchen.db')
-    $media = Join-Path $tmp 'media'
-    if (Test-Path $media) { Copy-Item -Recurse $media (Join-Path $Dest 'data\media') }
-    Remove-Item -Recurse -Force $tmp
-}
+$media = Join-Path $data 'media'
+if (Test-Path $media) { Copy-Item -Recurse $media (Join-Path $Dest 'data\media') }
 
 Write-Host "已打包到 $Dest"
-Write-Host "把整個資料夾拷到虛擬機後，執行 start.bat"
+Write-Host "把整個資料夾拷到虛擬機後，先在 data\database.ini 填 MySQL 密碼，再執行 start.bat"
+Write-Host "後端只連接 MySQL，不會讀取 kitchen.db"

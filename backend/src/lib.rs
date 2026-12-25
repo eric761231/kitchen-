@@ -4,6 +4,7 @@ pub mod auth;
 pub mod catalog;
 pub mod chat;
 pub mod config;
+pub mod db;
 pub mod error;
 pub mod fridge;
 pub mod internal;
@@ -16,13 +17,11 @@ pub mod stock;
 pub mod supplies;
 pub mod todos;
 
-use std::{path::Path, str::FromStr, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
-use anyhow::Context;
 use axum::Router;
-use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions, SqliteSynchronous};
 
-pub type Db = SqlitePool;
+pub use db::{Db, backup, log_loaded_tables, open_db};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -45,46 +44,6 @@ impl AppState {
             push: Arc::new(push),
         })
     }
-}
-
-/// 開啟（必要時建立）SQLite 資料庫並套用遷移。
-pub async fn open_db(path: &str) -> anyhow::Result<Db> {
-    if let Some(dir) = Path::new(path).parent().filter(|d| !d.as_os_str().is_empty()) {
-        std::fs::create_dir_all(dir).with_context(|| format!("無法建立資料夾 {}", dir.display()))?;
-    }
-    let options = SqliteConnectOptions::from_str(&format!("sqlite://{path}"))?
-        .create_if_missing(true)
-        .journal_mode(SqliteJournalMode::Wal)
-        .synchronous(SqliteSynchronous::Normal)
-        .foreign_keys(true)
-        .busy_timeout(Duration::from_secs(5));
-    let db = SqlitePoolOptions::new()
-        .max_connections(8)
-        .connect_with(options)
-        .await
-        .with_context(|| format!("無法開啟資料庫 {path}"))?;
-    sqlx::migrate!("./migrations").run(&db).await.context("資料庫遷移失敗")?;
-    Ok(db)
-}
-
-/// 線上備份：資料庫用 `VACUUM INTO` 產生一致的備份檔（服務執行中也安全），只保留最新 `keep` 份；照片補進 `media` 子資料夾。
-pub async fn backup(db: &Db, media: &Path, dir: &Path, keep: usize) -> anyhow::Result<std::path::PathBuf> {
-    std::fs::create_dir_all(dir).with_context(|| format!("無法建立備份資料夾 {}", dir.display()))?;
-    let file = dir.join(format!("kitchen-{}.db", chrono::Local::now().format("%Y%m%d-%H%M%S")));
-    sqlx::query("VACUUM INTO ?1").bind(file.to_string_lossy().to_string()).execute(db).await.context("備份失敗")?;
-    // 資料庫先、照片後：備份中的訊息一定找得到照片
-    media::backup(media, &dir.join("media"))?;
-
-    let mut old: Vec<_> = std::fs::read_dir(dir)?
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("kitchen-") && n.ends_with(".db")))
-        .collect();
-    old.sort();
-    let excess = old.len().saturating_sub(keep);
-    for p in &old[..excess] {
-        let _ = std::fs::remove_file(p);
-    }
-    Ok(file)
 }
 
 pub fn app(state: AppState) -> Router {

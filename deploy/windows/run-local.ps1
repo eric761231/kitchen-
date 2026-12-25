@@ -24,7 +24,10 @@ if (-not (Test-Path $secretFile)) {
     [IO.File]::WriteAllText($secretFile, -join ($bytes | ForEach-Object { $_.ToString('x2') }))
 }
 $env:JWT_SECRET    = [IO.File]::ReadAllText($secretFile).Trim()
-$env:DATABASE_PATH = Join-Path $data 'kitchen.db'
+$ini = Join-Path $data 'database.ini'
+if (-not (Test-Path $ini)) { Copy-Item (Join-Path $root 'deploy\vm\database.ini') $ini }
+$env:DATABASE_INI  = $ini
+Remove-Item Env:DATABASE_PATH -ErrorAction SilentlyContinue
 $env:BIND_ADDR     = "127.0.0.1:$Port"
 $env:WEB_DIR       = $web
 

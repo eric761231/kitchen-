@@ -1,4 +1,4 @@
-//! 整合測試共用：暫存 SQLite 上的完整後端。
+//! 整合測試共用：獨立 MySQL 資料庫上的完整後端。
 #![allow(dead_code)] // 每個測試檔只用到其中一部分
 
 use axum::{
@@ -30,13 +30,16 @@ pub async fn setup() -> TestApp {
     setup_with(|_| {}).await
 }
 
-pub async fn setup_with(tweak: impl FnOnce(&mut Config)) -> TestApp {
-    let dir = std::env::temp_dir().join(format!("kitchen-test-{}", uuid::Uuid::new_v4()));
-    let path = dir.join("test.db");
-    let db = open_db(path.to_str().unwrap()).await.unwrap();
-    let mut config = Config {
-        database_path: path.to_string_lossy().into(),
-        media_dir: dir.join("media"),
+fn test_config(media_dir: std::path::PathBuf, database_name: String) -> Config {
+    Config {
+        database_host: std::env::var("MYSQL_HOST").unwrap_or_else(|_| "127.0.0.1".into()),
+        database_port: std::env::var("MYSQL_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(3306),
+        database_user: std::env::var("MYSQL_USER").unwrap_or_else(|_| "root".into()),
+        database_password: std::env::var("MYSQL_PASSWORD").unwrap_or_default(),
+        database_name,
+        load_tables: Vec::new(),
+        database_ini: None,
+        media_dir,
         jwt_secret: b"test-secret-test-secret-test-secret!".to_vec(),
         bind_addr: "127.0.0.1:0".into(),
         cors_origin: None,
@@ -46,8 +49,16 @@ pub async fn setup_with(tweak: impl FnOnce(&mut Config)) -> TestApp {
         ocr: kitchen_backend::ocr::Ocr::Off,
         reminder_hour: 9,
         allow_any_push_endpoint: true,
-    };
+    }
+}
+
+pub async fn setup_with(tweak: impl FnOnce(&mut Config)) -> TestApp {
+    let dir = std::env::temp_dir().join(format!("kitchen-test-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let database_name = format!("kitchen_test_{}", uuid::Uuid::new_v4().simple());
+    let mut config = test_config(dir.join("media"), database_name);
     tweak(&mut config);
+    let db = open_db(&config).await.expect("測試需要可建立資料庫的 MySQL，請設定 MYSQL_USER / MYSQL_PASSWORD");
     let state = AppState::new(db.clone(), config).await.unwrap();
     TestApp { router: app(state.clone()), db, state, _dir: TempDir(dir) }
 }

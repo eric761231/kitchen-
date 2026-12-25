@@ -8,7 +8,10 @@ $logs = Join-Path $data 'logs'
 New-Item -ItemType Directory -Force $logs | Out-Null
 
 $env:JWT_SECRET    = [IO.File]::ReadAllText((Join-Path $data 'jwt-secret.txt')).Trim()
-$env:DATABASE_PATH = Join-Path $data 'kitchen.db'
+$ini = Join-Path $data 'database.ini'
+if (-not (Test-Path $ini)) { Copy-Item (Join-Path $root 'deploy\vm\database.ini') $ini }
+$env:DATABASE_INI  = $ini
+Remove-Item Env:DATABASE_PATH -ErrorAction SilentlyContinue
 $env:BIND_ADDR     = '127.0.0.1:8081'
 $env:WEB_DIR       = Join-Path $root 'app\build\web'
 $env:RUST_LOG      = 'info'

@@ -4,7 +4,6 @@ mod common;
 
 use axum::http::StatusCode;
 use common::setup;
-use kitchen_backend::open_db;
 use serde_json::json;
 
 #[tokio::test]
@@ -215,17 +214,16 @@ async fn backup_creates_readable_copy_and_prunes() {
     for i in 0..3 {
         // 檔名精確到秒，先放幾個舊檔模擬過去的備份
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join(format!("kitchen-2000010{i}-000000.db")), b"old").unwrap();
+        std::fs::write(dir.join(format!("kitchen-2000010{i}-000000.sql")), b"old").unwrap();
     }
     let file = kitchen_backend::backup(&t.db, &t.state.config.media_dir, &dir, 2).await.unwrap();
-    let names: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).filter(|n| n.ends_with(".db")).collect();
+    let names: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).filter(|n| n.ends_with(".sql")).collect();
     assert_eq!(std::fs::read(dir.join("media/a.jpg")).unwrap(), b"photo", "照片也要備份");
     assert_eq!(names.len(), 2, "{names:?}");
     assert!(names.contains(&file.file_name().unwrap().to_string_lossy().to_string()));
-
-    let copy = open_db(file.to_str().unwrap()).await.unwrap();
-    let (n,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM users WHERE username = 'amy'").fetch_one(&copy).await.unwrap();
-    assert_eq!(n, 1);
+    let sql = std::fs::read_to_string(&file).unwrap();
+    assert!(sql.contains("kitchen_users"), "{sql}");
+    assert!(sql.contains("amy"), "{sql}");
 }
 
 #[tokio::test]

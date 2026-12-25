@@ -59,4 +59,4 @@ Start-ScheduledTask KitchenBackend
 Start-Sleep 3
 Start-ScheduledTask KitchenNgrok
 Write-Host "完成。後端：http://127.0.0.1:8081/api/health　對外：https://$NgrokDomain/api/health"
-Write-Host "建立第一個管理者：& '$BackendExe' create-user <帳號> <名稱> admin（需先設定 DATABASE_PATH=$DataDir\kitchen.db 與 JWT_SECRET）"
+Write-Host "建立第一個管理者：& '$BackendExe' create-user <帳號> <名稱> admin（需先設定 DATABASE_INI=$DataDir\database.ini 與 JWT_SECRET）"

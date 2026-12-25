@@ -157,7 +157,7 @@ async fn cancelling_a_series_that_has_started_keeps_the_past() {
     let id: uuid::Uuid = v["id"].as_str().unwrap().parse().unwrap();
     // 假裝這筆休假三週前就開始了（登記時不能選過去的日期）：過去三週＋今天起每週都有
     let started = today - Days::new(21);
-    sqlx::query("UPDATE leaves SET start_on = ?1, end_on = ?1 WHERE id = ?2").bind(started).bind(id).execute(&t.db).await.unwrap();
+    sqlx::query("UPDATE leaves SET start_on = ?, end_on = ? WHERE id = ?").bind(kitchen_backend::db::day(started)).bind(kitchen_backend::db::day(started)).bind(kitchen_backend::db::id(id)).execute(&t.db).await.unwrap();
     assert_eq!(day(&t, &amy, today).await["leaves"].as_array().unwrap().len(), 1);
 
     assert_eq!(cancel(&t, &amy, &id.to_string(), None).await.0, StatusCode::OK);
@@ -175,7 +175,7 @@ async fn disabled_users_do_not_count_as_staff() {
     let t = setup().await;
     let (amy, ..) = team(&t).await;
     assert_eq!(leaves::staff_count(&t.db).await.unwrap(), 3);
-    sqlx::query("UPDATE users SET disabled_at = ?1 WHERE username = 'bob'").bind(chrono::Utc::now()).execute(&t.db).await.unwrap();
+    sqlx::query("UPDATE users SET disabled_at = ? WHERE username = 'bob'").bind(kitchen_backend::db::ts(chrono::Utc::now())).execute(&t.db).await.unwrap();
     assert_eq!(leaves::staff_count(&t.db).await.unwrap(), 2);
     assert_eq!(day(&t, &amy, in_days(1)).await["present_am"], 2);
 }

@@ -6,7 +6,7 @@ use axum::{
     http::HeaderMap,
     routing::{get, post},
 };
-use chrono::{DateTime, Duration, Utc};
+use chrono::{Duration, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -16,7 +16,7 @@ use crate::{
     error::{AppError, AppResult},
 };
 
-type Tx<'a> = sqlx::Transaction<'a, sqlx::Sqlite>;
+type Tx<'a> = sqlx::Transaction<'a, sqlx::MySql>;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -74,6 +74,7 @@ pub struct TokenResp {
 
 #[derive(Debug, Serialize, sqlx::FromRow)]
 pub struct UserView {
+    #[sqlx(try_from = "crate::db::DbUuid")]
     pub id: Uuid,
     pub username: String,
     pub display_name: String,
@@ -107,15 +108,16 @@ async fn create_device_and_tokens(tx: &mut Tx<'_>, state: &AppState, user: UserV
     let refresh_token = auth::new_refresh_token(device_id);
     sqlx::query(
         "INSERT INTO devices (id, user_id, name, platform, refresh_hash, refresh_expires_at, created_at, last_seen_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)",
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     )
-    .bind(device_id)
-    .bind(user.id)
+    .bind(crate::db::id(device_id))
+    .bind(crate::db::id(user.id))
     .bind(device_name)
     .bind(platform)
     .bind(auth::sha256_hex(&refresh_token))
-    .bind(now + Duration::days(auth::REFRESH_TTL_DAYS))
-    .bind(now)
+    .bind(crate::db::ts(now + Duration::days(auth::REFRESH_TTL_DAYS)))
+    .bind(crate::db::ts(now))
+    .bind(crate::db::ts(now))
     .execute(&mut **tx)
     .await?;
     let access_token = auth::issue_access_token(&state.config.jwt_secret, user.id, device_id)?;
@@ -130,6 +132,7 @@ async fn login(State(state): State<AppState>, headers: HeaderMap, Json(req): Jso
 
     #[derive(sqlx::FromRow)]
     struct LoginRow {
+        #[sqlx(try_from = "crate::db::DbUuid")]
         id: Uuid,
         username: String,
         display_name: String,
@@ -139,7 +142,7 @@ async fn login(State(state): State<AppState>, headers: HeaderMap, Json(req): Jso
     }
     let row: Option<LoginRow> = sqlx::query_as(
         "SELECT id, username, display_name, role, password_hash, employee_no FROM users
-         WHERE username = ?1 AND disabled_at IS NULL",
+         WHERE username = ? AND disabled_at IS NULL",
     )
     .bind(&username)
     .fetch_optional(&state.db)
@@ -156,6 +159,8 @@ async fn login(State(state): State<AppState>, headers: HeaderMap, Json(req): Jso
     let user = UserView { id, username, display_name, role, employee_no };
     let resp = create_device_and_tokens(&mut tx, &state, user, &device_name, &platform).await?;
     tx.commit().await?;
+    tracing::info!("登入讀取資料表：users、devices");
+    tracing::info!("用戶登入：{}（{}）", resp.user.display_name, resp.user.username);
     Ok(Json(resp))
 }
 
@@ -169,24 +174,26 @@ async fn refresh(State(state): State<AppState>, Json(req): Json<RefreshReq>) -> 
 
     let mut tx = state.db.begin().await?;
     let swapped = sqlx::query(
-        "UPDATE devices SET refresh_hash = ?3, refresh_expires_at = ?4, last_seen_at = ?5
-         WHERE id = ?1 AND refresh_hash = ?2 AND revoked_at IS NULL AND refresh_expires_at > ?5",
+        "UPDATE devices SET refresh_hash = ?, refresh_expires_at = ?, last_seen_at = ?
+         WHERE id = ? AND refresh_hash = ? AND revoked_at IS NULL AND refresh_expires_at > ?",
     )
-    .bind(device_id)
-    .bind(auth::sha256_hex(&req.refresh_token))
     .bind(auth::sha256_hex(&new_token))
-    .bind(now + Duration::days(auth::REFRESH_TTL_DAYS))
-    .bind(now)
+    .bind(crate::db::ts(now + Duration::days(auth::REFRESH_TTL_DAYS)))
+    .bind(crate::db::ts(now))
+    .bind(crate::db::id(device_id))
+    .bind(auth::sha256_hex(&req.refresh_token))
+    .bind(crate::db::ts(now))
     .execute(&mut *tx)
     .await?;
 
     if swapped.rows_affected() == 0 {
         let reused = sqlx::query(
-            "UPDATE devices SET revoked_at = ?2, push_subscription = NULL
-             WHERE id = ?1 AND revoked_at IS NULL AND refresh_expires_at > ?2",
+            "UPDATE devices SET revoked_at = ?, push_subscription = NULL
+             WHERE id = ? AND revoked_at IS NULL AND refresh_expires_at > ?",
         )
-        .bind(device_id)
-        .bind(now)
+        .bind(crate::db::ts(now))
+        .bind(crate::db::id(device_id))
+        .bind(crate::db::ts(now))
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
@@ -199,9 +206,9 @@ async fn refresh(State(state): State<AppState>, Json(req): Json<RefreshReq>) -> 
 
     let user: Option<UserView> = sqlx::query_as(
         "SELECT u.id, u.username, u.display_name, u.role, u.employee_no FROM devices d JOIN users u ON u.id = d.user_id
-         WHERE d.id = ?1 AND u.disabled_at IS NULL",
+         WHERE d.id = ? AND u.disabled_at IS NULL",
     )
-    .bind(device_id)
+    .bind(crate::db::id(device_id))
     .fetch_optional(&mut *tx)
     .await?;
     let user = user.ok_or(AppError::Unauthorized)?; // 帳號已停用：交易不提交
@@ -212,9 +219,9 @@ async fn refresh(State(state): State<AppState>, Json(req): Json<RefreshReq>) -> 
 }
 
 async fn logout(State(state): State<AppState>, user: AuthUser) -> AppResult<Json<serde_json::Value>> {
-    sqlx::query("UPDATE devices SET revoked_at = ?2, push_subscription = NULL WHERE id = ?1")
-        .bind(user.device_id)
-        .bind(Utc::now())
+    sqlx::query("UPDATE devices SET revoked_at = ?, push_subscription = NULL WHERE id = ?")
+        .bind(crate::db::ts(Utc::now()))
+        .bind(crate::db::id(user.device_id))
         .execute(&state.db)
         .await?;
     state.chat.kick_device(user.device_id);
@@ -230,8 +237,8 @@ struct MeResp {
 }
 
 async fn me(State(state): State<AppState>, user: AuthUser) -> AppResult<Json<MeResp>> {
-    let u: UserView = sqlx::query_as("SELECT id, username, display_name, role, employee_no FROM users WHERE id = ?1")
-        .bind(user.user_id)
+    let u: UserView = sqlx::query_as("SELECT id, username, display_name, role, employee_no FROM users WHERE id = ?")
+        .bind(crate::db::id(user.user_id))
         .fetch_one(&state.db)
         .await?;
     Ok(Json(MeResp { user: u, device_id: user.device_id }))
@@ -254,7 +261,7 @@ async fn update_profile(State(state): State<AppState>, user: AuthUser, Json(req)
     if employee_no.is_some_and(|n| n.chars().count() > 20) {
         return Err(AppError::BadRequest("員工編號最多 20 字".into()));
     }
-    sqlx::query("UPDATE users SET display_name = ?2, employee_no = ?3 WHERE id = ?1").bind(user.user_id).bind(display_name).bind(employee_no).execute(&state.db).await?;
+    sqlx::query("UPDATE users SET display_name = ?, employee_no = ? WHERE id = ?").bind(display_name).bind(employee_no).bind(crate::db::id(user.user_id)).execute(&state.db).await?;
     me(State(state), user).await
 }
 
@@ -269,22 +276,27 @@ async fn change_password(State(state): State<AppState>, headers: HeaderMap, user
     state.limiter.check(&format!("password:{}", user.user_id))?;
     state.limiter.check(&format!("password-ip:{}", auth::client_ip(&headers)))?;
     validate_password(&req.new_password)?;
-    let (hash,): (Option<String>,) = sqlx::query_as("SELECT password_hash FROM users WHERE id = ?1").bind(user.user_id).fetch_one(&state.db).await?;
+    let (hash,): (Option<String>,) = sqlx::query_as("SELECT password_hash FROM users WHERE id = ?").bind(crate::db::id(user.user_id)).fetch_one(&state.db).await?;
     if !hash.is_some_and(|h| auth::verify_password(&req.old_password, &h)) {
         return Err(AppError::BadRequest("舊密碼不正確".into()));
     }
     let new_hash = auth::hash_password(&req.new_password)?;
     let mut tx = state.db.begin().await?;
-    sqlx::query("UPDATE users SET password_hash = ?2 WHERE id = ?1").bind(user.user_id).bind(new_hash).execute(&mut *tx).await?;
-    let others: Vec<(Uuid,)> = sqlx::query_as("UPDATE devices SET revoked_at = ?3, push_subscription = NULL WHERE user_id = ?1 AND id <> ?2 AND revoked_at IS NULL RETURNING id")
-        .bind(user.user_id)
-        .bind(user.device_id)
-        .bind(Utc::now())
+    sqlx::query("UPDATE users SET password_hash = ? WHERE id = ?").bind(new_hash).bind(crate::db::id(user.user_id)).execute(&mut *tx).await?;
+    let others: Vec<(crate::db::DbUuid,)> = sqlx::query_as("SELECT id FROM devices WHERE user_id = ? AND id <> ? AND revoked_at IS NULL")
+        .bind(crate::db::id(user.user_id))
+        .bind(crate::db::id(user.device_id))
         .fetch_all(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE devices SET revoked_at = ?, push_subscription = NULL WHERE user_id = ? AND id <> ? AND revoked_at IS NULL")
+        .bind(crate::db::ts(Utc::now()))
+        .bind(crate::db::id(user.user_id))
+        .bind(crate::db::id(user.device_id))
+        .execute(&mut *tx)
         .await?;
     tx.commit().await?;
     for (id,) in others {
-        state.chat.kick_device(id);
+        state.chat.kick_device(id.into());
     }
     Ok(ok())
 }
@@ -293,13 +305,15 @@ async fn change_password(State(state): State<AppState>, headers: HeaderMap, user
 
 #[derive(Serialize, sqlx::FromRow)]
 struct AdminUserView {
+    #[sqlx(try_from = "crate::db::DbUuid")]
     id: Uuid,
     username: String,
     display_name: String,
     role: String,
     activated: bool,
-    disabled_at: Option<DateTime<Utc>>,
-    created_at: DateTime<Utc>,
+        disabled_at: Option<crate::db::DbTime>,
+    #[sqlx(try_from = "crate::db::DbTime")]
+    created_at: crate::db::DbTime,
 }
 
 async fn list_users(State(state): State<AppState>, user: AuthUser) -> AppResult<Json<Vec<AdminUserView>>> {
@@ -346,14 +360,13 @@ pub async fn create_user(db: &Db, req: &CreateUserReq) -> AppResult<Uuid> {
     let hash = auth::hash_password(&req.password)?;
     let user_id = Uuid::new_v4();
     let inserted = sqlx::query(
-        "INSERT INTO users (id, username, display_name, role, created_at, employee_no, password_hash) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-         ON CONFLICT (username) DO NOTHING",
+        "INSERT IGNORE INTO users (id, username, display_name, role, created_at, employee_no, password_hash) VALUES (?, ?, ?, ?, ?, ?, ?)",
     )
-    .bind(user_id)
+    .bind(crate::db::id(user_id))
     .bind(&username)
     .bind(display_name)
     .bind(&req.role)
-    .bind(Utc::now())
+    .bind(crate::db::ts(Utc::now()))
     .bind(employee_no)
     .bind(hash)
     .execute(db)
@@ -369,7 +382,7 @@ pub async fn set_password(db: &Db, user_id: Uuid, password: &str) -> AppResult<(
     validate_password(password)?;
     let hash = auth::hash_password(password)?;
     let mut tx = db.begin().await?;
-    let found = sqlx::query("UPDATE users SET password_hash = ?2 WHERE id = ?1 AND disabled_at IS NULL").bind(user_id).bind(hash).execute(&mut *tx).await?;
+    let found = sqlx::query("UPDATE users SET password_hash = ? WHERE id = ? AND disabled_at IS NULL").bind(hash).bind(crate::db::id(user_id)).execute(&mut *tx).await?;
     if found.rows_affected() == 0 {
         return Err(AppError::NotFound);
     }
@@ -379,14 +392,14 @@ pub async fn set_password(db: &Db, user_id: Uuid, password: &str) -> AppResult<(
 }
 
 pub async fn user_id_by_name(db: &Db, username: &str) -> AppResult<Uuid> {
-    let row: Option<(Uuid,)> = sqlx::query_as("SELECT id FROM users WHERE username = ?1").bind(username.trim().to_lowercase()).fetch_optional(db).await?;
-    row.map(|(id,)| id).ok_or(AppError::NotFound)
+    let row: Option<(crate::db::DbUuid,)> = sqlx::query_as("SELECT id FROM users WHERE username = ?").bind(username.trim().to_lowercase()).fetch_optional(db).await?;
+    row.map(|(id,)| id.into()).ok_or(AppError::NotFound)
 }
 
 async fn revoke_all_devices(tx: &mut Tx<'_>, user_id: Uuid) -> AppResult<()> {
-    sqlx::query("UPDATE devices SET revoked_at = ?2, push_subscription = NULL WHERE user_id = ?1 AND revoked_at IS NULL")
-        .bind(user_id)
-        .bind(Utc::now())
+    sqlx::query("UPDATE devices SET revoked_at = ?, push_subscription = NULL WHERE user_id = ? AND revoked_at IS NULL")
+        .bind(crate::db::ts(Utc::now()))
+        .bind(crate::db::id(user_id))
         .execute(&mut **tx)
         .await?;
     Ok(())
@@ -417,9 +430,9 @@ async fn disable_user(State(state): State<AppState>, user: AuthUser, Path(id): P
         return Err(AppError::BadRequest("不能停用自己的帳號".into()));
     }
     let mut tx = state.db.begin().await?;
-    let found = sqlx::query("UPDATE users SET disabled_at = ?2 WHERE id = ?1 AND disabled_at IS NULL")
-        .bind(id)
-        .bind(Utc::now())
+    let found = sqlx::query("UPDATE users SET disabled_at = ? WHERE id = ? AND disabled_at IS NULL")
+        .bind(crate::db::ts(Utc::now()))
+        .bind(crate::db::id(id))
         .execute(&mut *tx)
         .await?;
     if found.rows_affected() == 0 {
@@ -433,15 +446,19 @@ async fn disable_user(State(state): State<AppState>, user: AuthUser, Path(id): P
 
 #[derive(Serialize, sqlx::FromRow)]
 struct DeviceView {
+    #[sqlx(try_from = "crate::db::DbUuid")]
     id: Uuid,
+    #[sqlx(try_from = "crate::db::DbUuid")]
     user_id: Uuid,
     display_name: String,
     name: String,
     platform: String,
     push_enabled: bool,
-    created_at: DateTime<Utc>,
-    last_seen_at: DateTime<Utc>,
-    revoked_at: Option<DateTime<Utc>>,
+    #[sqlx(try_from = "crate::db::DbTime")]
+    created_at: crate::db::DbTime,
+    #[sqlx(try_from = "crate::db::DbTime")]
+    last_seen_at: crate::db::DbTime,
+        revoked_at: Option<crate::db::DbTime>,
 }
 
 async fn list_devices(State(state): State<AppState>, user: AuthUser) -> AppResult<Json<Vec<DeviceView>>> {
@@ -459,9 +476,9 @@ async fn list_devices(State(state): State<AppState>, user: AuthUser) -> AppResul
 
 async fn revoke_device(State(state): State<AppState>, user: AuthUser, Path(id): Path<Uuid>) -> AppResult<Json<serde_json::Value>> {
     user.require_admin()?;
-    let res = sqlx::query("UPDATE devices SET revoked_at = ?2, push_subscription = NULL WHERE id = ?1 AND revoked_at IS NULL")
-        .bind(id)
-        .bind(Utc::now())
+    let res = sqlx::query("UPDATE devices SET revoked_at = ?, push_subscription = NULL WHERE id = ? AND revoked_at IS NULL")
+        .bind(crate::db::ts(Utc::now()))
+        .bind(crate::db::id(id))
         .execute(&state.db)
         .await?;
     if res.rows_affected() == 0 {

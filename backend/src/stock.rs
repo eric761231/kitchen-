@@ -6,7 +6,7 @@ use axum::{
     extract::{Path, State},
     routing::{get, put},
 };
-use chrono::{DateTime, Utc};
+use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -30,14 +30,14 @@ pub struct StockItem {
     /// None 代表還沒盤點
     pub qty: Option<i64>,
     pub min_qty: i64,
-    pub updated_at: Option<DateTime<Utc>>,
+        pub updated_at: Option<crate::db::DbTime>,
 }
 
 const SELECT: &str = "SELECT c.name, c.icon, s.qty, COALESCE(s.min_qty, 1) AS min_qty, s.updated_at
      FROM catalog_items c LEFT JOIN supply_stock s ON s.name = c.name WHERE c.kind = 'supply'";
 
 async fn item(db: &Db, name: &str) -> AppResult<StockItem> {
-    sqlx::query_as(sqlx::AssertSqlSafe(format!("{SELECT} AND c.name = ?1"))).bind(name).fetch_optional(db).await?.ok_or(AppError::NotFound)
+    sqlx::query_as(sqlx::AssertSqlSafe(format!("{SELECT} AND c.name = ?"))).bind(name).fetch_optional(db).await?.ok_or(AppError::NotFound)
 }
 
 async fn list(State(state): State<AppState>, _user: AuthUser) -> AppResult<Json<Value>> {
@@ -64,7 +64,7 @@ async fn update(State(state): State<AppState>, user: AuthUser, Path(name): Path<
     if !in_range(req.qty) || !in_range(req.min_qty) || req.delta.is_some_and(|d| d.abs() > MAX_QTY) {
         return Err(AppError::BadRequest(format!("數量需為 0～{MAX_QTY}")));
     }
-    let known: Option<(i64,)> = sqlx::query_as("SELECT 1 FROM catalog_items WHERE kind = 'supply' AND name = ?1").bind(&name).fetch_optional(&state.db).await?;
+    let known: Option<(i64,)> = sqlx::query_as("SELECT 1 FROM catalog_items WHERE kind = 'supply' AND name = ?").bind(&name).fetch_optional(&state.db).await?;
     if known.is_none() {
         if !req.new {
             return Err(AppError::NotFound);
@@ -75,22 +75,32 @@ async fn update(State(state): State<AppState>, user: AuthUser, Path(name): Path<
     // 什麼數值都沒給（只新增選項）時，不建立庫存列
     if req.qty.is_some() || req.delta.is_some() || req.min_qty.is_some() {
         sqlx::query(
-            "INSERT INTO supply_stock (name, qty, min_qty, updated_at) VALUES (?1, MIN(MAX(COALESCE(?2, ?3, 0), 0), ?6), COALESCE(?4, 1), ?5)
-             ON CONFLICT (name) DO UPDATE SET qty = MIN(MAX(COALESCE(?2, qty + ?3, qty), 0), ?6), min_qty = COALESCE(?4, min_qty), updated_at = ?5",
+            "INSERT INTO supply_stock (name, qty, min_qty, updated_at) VALUES (?, LEAST(GREATEST(COALESCE(?, ?, 0), 0), ?), COALESCE(?, 1), ?)
+             ON DUPLICATE KEY UPDATE qty = LEAST(GREATEST(COALESCE(?, qty + ?, qty), 0), ?), min_qty = COALESCE(?, min_qty), updated_at = ?",
         )
         .bind(&name)
         .bind(req.qty)
         .bind(req.delta)
-        .bind(req.min_qty)
-        .bind(Utc::now())
         .bind(MAX_QTY)
+        .bind(req.min_qty)
+        .bind(crate::db::ts(Utc::now()))
+        .bind(req.qty)
+        .bind(req.delta)
+        .bind(MAX_QTY)
+        .bind(req.min_qty)
+        .bind(crate::db::ts(Utc::now()))
         .execute(&state.db)
         .await?;
     }
-    sqlx::query("UPDATE supply_stock SET notified = 0 WHERE name = ?1 AND qty > min_qty").bind(&name).execute(&state.db).await?;
+    sqlx::query("UPDATE supply_stock SET notified = 0 WHERE name = ? AND qty > min_qty").bind(&name).execute(&state.db).await?;
 
     // 單一 UPDATE 認領通知：同時送出的請求也只會貼一次
-    let claimed: Option<(i64,)> = sqlx::query_as("UPDATE supply_stock SET notified = 1 WHERE name = ?1 AND notified = 0 AND qty <= min_qty RETURNING qty").bind(&name).fetch_optional(&state.db).await?;
+    let updated = sqlx::query("UPDATE supply_stock SET notified = 1 WHERE name = ? AND notified = 0 AND qty <= min_qty").bind(&name).execute(&state.db).await?;
+    let claimed: Option<(i64,)> = if updated.rows_affected() > 0 {
+        sqlx::query_as("SELECT qty FROM supply_stock WHERE name = ?").bind(&name).fetch_optional(&state.db).await?
+    } else {
+        None
+    };
     if let Some((qty,)) = claimed {
         let body = if qty == 0 { format!("{name}沒了") } else { format!("{name}快沒了，剩 {qty}") };
         chat::post_assistant_message(&state, &body, None).await?;

@@ -123,10 +123,10 @@ pub async fn authenticate(state: &AppState, token: &str) -> Result<AuthUser, App
     let claims = decode_access_token(&state.config.jwt_secret, token).ok_or(AppError::Unauthorized)?;
     let row: Option<(String,)> = sqlx::query_as(
         "SELECT u.role FROM devices d JOIN users u ON u.id = d.user_id
-         WHERE d.id = ?1 AND d.user_id = ?2 AND d.revoked_at IS NULL AND u.disabled_at IS NULL",
+         WHERE d.id = ? AND d.user_id = ? AND d.revoked_at IS NULL AND u.disabled_at IS NULL",
     )
-    .bind(claims.did)
-    .bind(claims.sub)
+    .bind(crate::db::id(claims.did))
+    .bind(crate::db::id(claims.sub))
     .fetch_optional(&state.db)
     .await?;
     let (role,) = row.ok_or(AppError::Unauthorized)?;

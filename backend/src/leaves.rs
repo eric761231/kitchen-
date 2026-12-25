@@ -70,14 +70,18 @@ impl Part {
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct LeaveRow {
+    #[sqlx(try_from = "crate::db::DbUuid")]
     pub id: Uuid,
+    #[sqlx(try_from = "crate::db::DbUuid")]
     pub user_id: Uuid,
     pub user_name: String,
     pub role: String,
+    #[sqlx(try_from = "crate::db::DbDate")]
     pub start_on: NaiveDate,
+    #[sqlx(try_from = "crate::db::DbDate")]
     pub end_on: NaiveDate,
     pub part: String,
-    pub repeat_until: Option<NaiveDate>,
+        pub repeat_until: Option<crate::db::DbDate>,
 }
 
 impl LeaveRow {
@@ -87,7 +91,7 @@ impl LeaveRow {
 
     /// 最後一天（含）
     fn last_day(&self) -> NaiveDate {
-        self.repeat_until.unwrap_or(self.end_on)
+        self.repeat_until.map(NaiveDate::from).unwrap_or(self.end_on)
     }
 }
 
@@ -156,17 +160,17 @@ async fn load(db: &Db, from: NaiveDate, to: NaiveDate) -> AppResult<(Vec<LeaveRo
     let rows: Vec<LeaveRow> = sqlx::query_as(
         "SELECT l.id, l.user_id, u.display_name AS user_name, u.role, l.start_on, l.end_on, l.part, l.repeat_until
          FROM leaves l JOIN users u ON u.id = l.user_id
-         WHERE l.cancelled_at IS NULL AND u.disabled_at IS NULL AND l.start_on <= ?2 AND COALESCE(l.repeat_until, l.end_on) >= ?1
+         WHERE l.cancelled_at IS NULL AND u.disabled_at IS NULL AND l.start_on <= ? AND COALESCE(l.repeat_until, l.end_on) >= ?
          ORDER BY l.start_on, u.display_name",
     )
-    .bind(from)
-    .bind(to)
+    .bind(crate::db::day(to))
+    .bind(crate::db::day(from))
     .fetch_all(db)
     .await?;
-    let skipped: Vec<(Uuid, NaiveDate)> = sqlx::query_as("SELECT leave_id, day FROM leave_skips WHERE day BETWEEN ?1 AND ?2").bind(from).bind(to).fetch_all(db).await?;
+    let skipped: Vec<(crate::db::DbUuid, crate::db::DbDate)> = sqlx::query_as("SELECT leave_id, day FROM leave_skips WHERE day BETWEEN ? AND ?").bind(crate::db::day(from)).bind(crate::db::day(to)).fetch_all(db).await?;
     let mut skips: HashMap<Uuid, HashSet<NaiveDate>> = HashMap::new();
     for (id, day) in skipped {
-        skips.entry(id).or_default().insert(day);
+        skips.entry(id.into()).or_default().insert(day.into());
     }
     Ok((rows, skips))
 }
@@ -241,9 +245,9 @@ async fn calendar(State(state): State<AppState>, _user: AuthUser, Query(q): Quer
         days.push(json!({ "date": day, "leaves": leaves, "present_am": am, "present_pm": pm, "snack": snack }));
         day = day.succ_opt().expect("in range");
     }
-    let members: Vec<(Uuid, String, String)> =
+    let members: Vec<(crate::db::DbUuid, String, String)> =
         sqlx::query_as("SELECT id, display_name, role FROM users WHERE disabled_at IS NULL ORDER BY display_name").fetch_all(&state.db).await?;
-    let members: Vec<Value> = members.into_iter().map(|(id, name, role)| json!({ "id": id, "name": name, "role": role })).collect();
+    let members: Vec<Value> = members.into_iter().map(|(id, name, role)| json!({ "id": Uuid::from(id), "name": name, "role": role })).collect();
     Ok(Json(json!({ "month": format!("{:04}-{:02}", first.year(), first.month()), "staff": staff, "members": members, "today": today(), "days": days })))
 }
 
@@ -265,7 +269,7 @@ async fn create(State(state): State<AppState>, user: AuthUser, Json(req): Json<C
             if user.role != "admin" {
                 return Err(AppError::Forbidden);
             }
-            let exists: Option<(i64,)> = sqlx::query_as("SELECT 1 FROM users WHERE id = ?1 AND disabled_at IS NULL").bind(id).fetch_optional(&state.db).await?;
+            let exists: Option<(i64,)> = sqlx::query_as("SELECT 1 FROM users WHERE id = ? AND disabled_at IS NULL").bind(crate::db::id(id)).fetch_optional(&state.db).await?;
             exists.ok_or_else(|| AppError::BadRequest("找不到這位同事".into()))?;
             id
         }
@@ -293,9 +297,9 @@ async fn create(State(state): State<AppState>, user: AuthUser, Json(req): Json<C
             return Err(AppError::BadRequest("每週重複最多排到一年內".into()));
         }
     }
-    let (active,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM leaves WHERE user_id = ?1 AND cancelled_at IS NULL AND COALESCE(repeat_until, end_on) >= ?2")
-        .bind(for_user)
-        .bind(today)
+    let (active,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM leaves WHERE user_id = ? AND cancelled_at IS NULL AND COALESCE(repeat_until, end_on) >= ?")
+        .bind(crate::db::id(for_user))
+        .bind(crate::db::day(today))
         .fetch_one(&state.db)
         .await?;
     if active >= MAX_ACTIVE_LEAVES {
@@ -311,7 +315,7 @@ async fn create(State(state): State<AppState>, user: AuthUser, Json(req): Json<C
         start_on: req.start_on,
         end_on,
         part: req.part.clone(),
-        repeat_until: req.repeat_until,
+        repeat_until: req.repeat_until.map(crate::db::day),
     };
     let last = new.last_day();
     let wanted = occurrences(&new, &HashSet::new(), req.start_on, last);
@@ -324,14 +328,14 @@ async fn create(State(state): State<AppState>, user: AuthUser, Json(req): Json<C
         }
     }
 
-    sqlx::query("INSERT INTO leaves (id, user_id, start_on, end_on, part, repeat_until, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")
-        .bind(new.id)
-        .bind(for_user)
-        .bind(req.start_on)
-        .bind(end_on)
+    sqlx::query("INSERT INTO leaves (id, user_id, start_on, end_on, part, repeat_until, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+        .bind(crate::db::id(new.id))
+        .bind(crate::db::id(for_user))
+        .bind(crate::db::day(req.start_on))
+        .bind(crate::db::day(end_on))
         .bind(&req.part)
-        .bind(req.repeat_until)
-        .bind(Utc::now())
+        .bind(crate::db::opt_day(req.repeat_until))
+        .bind(crate::db::ts(Utc::now()))
         .execute(&state.db)
         .await?;
     Ok(Json(json!({ "id": new.id, "days": wanted.len() })))
@@ -347,17 +351,17 @@ async fn cancel(State(state): State<AppState>, user: AuthUser, Path(id): Path<Uu
     let today = today();
     let row: Option<LeaveRow> = sqlx::query_as(
         "SELECT l.id, l.user_id, u.display_name AS user_name, u.role, l.start_on, l.end_on, l.part, l.repeat_until
-         FROM leaves l JOIN users u ON u.id = l.user_id WHERE l.id = ?1 AND l.cancelled_at IS NULL",
+         FROM leaves l JOIN users u ON u.id = l.user_id WHERE l.id = ? AND l.cancelled_at IS NULL",
     )
-    .bind(id)
+    .bind(crate::db::id(id))
     .fetch_optional(&state.db)
     .await?;
     let row = row.ok_or(AppError::NotFound)?;
     if row.user_id != user.user_id && user.role != "admin" {
         return Err(AppError::Forbidden);
     }
-    let skipped: Vec<(NaiveDate,)> = sqlx::query_as("SELECT day FROM leave_skips WHERE leave_id = ?1").bind(id).fetch_all(&state.db).await?;
-    let skips: HashSet<NaiveDate> = skipped.into_iter().map(|(d,)| d).collect();
+    let skipped: Vec<(crate::db::DbDate,)> = sqlx::query_as("SELECT day FROM leave_skips WHERE leave_id = ?").bind(crate::db::id(id)).fetch_all(&state.db).await?;
+    let skips: HashSet<NaiveDate> = skipped.into_iter().map(|(d,)| d.into()).collect();
     let upcoming = occurrences(&row, &skips, today, row.last_day());
     if upcoming.is_empty() {
         return Err(AppError::Conflict("這筆休假已經結束了".into()));
@@ -368,19 +372,19 @@ async fn cancel(State(state): State<AppState>, user: AuthUser, Path(id): Path<Uu
             if !upcoming.contains(&day) {
                 return Err(AppError::BadRequest("這天沒有這筆休假，或已經過去了".into()));
             }
-            sqlx::query("INSERT OR IGNORE INTO leave_skips (leave_id, day) VALUES (?1, ?2)").bind(id).bind(day).execute(&state.db).await?;
+            sqlx::query("INSERT IGNORE INTO leave_skips (leave_id, day) VALUES (?, ?)").bind(crate::db::id(id)).bind(crate::db::day(day)).execute(&state.db).await?;
         }
         None if row.start_on >= today => {
-            sqlx::query("UPDATE leaves SET cancelled_at = ?2, cancelled_by = ?3 WHERE id = ?1").bind(id).bind(Utc::now()).bind(user.user_id).execute(&state.db).await?;
+            sqlx::query("UPDATE leaves SET cancelled_at = ?, cancelled_by = ? WHERE id = ?").bind(crate::db::ts(Utc::now())).bind(crate::db::id(user.user_id)).bind(crate::db::id(id)).execute(&state.db).await?;
         }
         None => {
             // 已經開始：只取消今天以後，過去的日子保留
             let yesterday = today.pred_opt().expect("not min");
             if row.repeat_until.is_some() {
                 let weeks = (yesterday - row.start_on).num_days().div_euclid(7) as u64;
-                sqlx::query("UPDATE leaves SET repeat_until = ?2 WHERE id = ?1").bind(id).bind(row.start_on + Days::new(weeks * 7)).execute(&state.db).await?;
+                sqlx::query("UPDATE leaves SET repeat_until = ? WHERE id = ?").bind(crate::db::day(row.start_on + Days::new(weeks * 7))).bind(crate::db::id(id)).execute(&state.db).await?;
             } else {
-                sqlx::query("UPDATE leaves SET end_on = ?2 WHERE id = ?1").bind(id).bind(yesterday).execute(&state.db).await?;
+                sqlx::query("UPDATE leaves SET end_on = ? WHERE id = ?").bind(crate::db::day(yesterday)).bind(crate::db::id(id)).execute(&state.db).await?;
             }
         }
     }
@@ -404,7 +408,7 @@ mod tests {
             start_on: start,
             end_on: end,
             part: part.into(),
-            repeat_until: repeat,
+            repeat_until: repeat.map(crate::db::day),
         }
     }
 

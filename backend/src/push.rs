@@ -85,11 +85,11 @@ pub struct PushService {
 impl PushService {
     pub async fn load(db: &Db, config: &Config) -> anyhow::Result<Self> {
         // 第一次啟動時產生金鑰；已存在則沿用
-        sqlx::query("INSERT INTO app_settings (key, value) VALUES ('vapid_private_key', ?1) ON CONFLICT (key) DO NOTHING")
+        sqlx::query("INSERT IGNORE INTO app_settings (`key`, value) VALUES ('vapid_private_key', ?)")
             .bind(B64.encode(SecretKey::generate().to_bytes()))
             .execute(db)
             .await?;
-        let (stored,): (String,) = sqlx::query_as("SELECT value FROM app_settings WHERE key = 'vapid_private_key'").fetch_one(db).await?;
+        let (stored,): (String,) = sqlx::query_as("SELECT value FROM app_settings WHERE `key` = 'vapid_private_key'").fetch_one(db).await?;
         let secret = SecretKey::from_slice(&B64.decode(stored)?).context("VAPID 金鑰格式錯誤")?;
         let public_key = B64.encode(secret.public_key().as_affine().to_sec1_point(false).as_bytes());
         // 用 ring 而非預設的 aws-lc：後者在 Windows 需要 NASM，且無法在含中文的路徑下編譯
@@ -202,17 +202,17 @@ impl PushService {
         tracing::warn!(%device_id, gone, "push failed: {error}");
         if gone {
             // 比對原值再清除，避免清掉剛更新的新訂閱
-            let _ = sqlx::query("UPDATE devices SET push_subscription = NULL WHERE id = ?1 AND push_subscription = ?2")
-                .bind(device_id)
+            let _ = sqlx::query("UPDATE devices SET push_subscription = NULL WHERE id = ? AND push_subscription = ?")
+                .bind(crate::db::id(device_id))
                 .bind(subscription)
                 .execute(db)
                 .await;
         }
-        let logged = sqlx::query("INSERT INTO push_failures (device_id, message_seq, error, created_at) VALUES (?1, ?2, ?3, ?4)")
-            .bind(device_id)
+        let logged = sqlx::query("INSERT INTO push_failures (device_id, message_seq, error, created_at) VALUES (?, ?, ?, ?)")
+            .bind(crate::db::id(device_id))
             .bind(message_seq)
             .bind(&error)
-            .bind(Utc::now())
+            .bind(crate::db::ts(Utc::now()))
             .execute(db)
             .await;
         if let Err(e) = logged {

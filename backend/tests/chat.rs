@@ -576,7 +576,7 @@ async fn undo_is_limited_to_the_same_person_one_step_and_two_minutes() {
 
     // 超過兩分鐘就不能復原
     step(&t, &mia, &task, "ordered").await;
-    sqlx::query("UPDATE supply_tasks SET updated_at = ?1").bind(chrono::Utc::now() - chrono::Duration::minutes(3)).execute(&t.db).await.unwrap();
+    sqlx::query("UPDATE supply_tasks SET updated_at = ?").bind(kitchen_backend::db::ts(chrono::Utc::now() - chrono::Duration::minutes(3))).execute(&t.db).await.unwrap();
     assert_eq!(step(&t, &mia, &task, "undo").await.0, StatusCode::CONFLICT);
 }
 
@@ -604,7 +604,7 @@ async fn finished_tasks_disappear_from_list_after_a_week() {
     step(&t, &mia, &task, "arrived").await;
     let count = async || t.call("GET", "/api/tasks", Some(&amy), None).await.1["tasks"].as_array().unwrap().len();
     assert_eq!(count().await, 1, "剛完成的還看得到");
-    sqlx::query("UPDATE supply_tasks SET updated_at = ?1").bind(chrono::Utc::now() - chrono::Duration::days(8)).execute(&t.db).await.unwrap();
+    sqlx::query("UPDATE supply_tasks SET updated_at = ?").bind(kitchen_backend::db::ts(chrono::Utc::now() - chrono::Duration::days(8))).execute(&t.db).await.unwrap();
     assert_eq!(count().await, 0);
 }
 
@@ -648,6 +648,30 @@ async fn internal_api_needs_key_and_rejects_proxied_requests() {
     report(&t, &amy, "酒精").await;
     let (s, v) = internal(&t, "GET", "/internal/tasks/open", &[key], Value::Null).await;
     assert_eq!((s, v["tasks"][0]["item"].as_str()), (StatusCode::OK, Some("酒精")));
+}
+
+#[tokio::test]
+async fn sender_can_recall_own_message() {
+    let t = setup().await;
+    let (amy, _) = t.onboard("amy", "member").await;
+    let (bob, _) = t.onboard("bob", "member").await;
+    let room = room_id(&t, &amy).await;
+    let sent = send(&t, &amy, &room, "傳錯了").await;
+    let seq = sent["seq"].as_i64().unwrap();
+
+    let (s, _) = t.call("POST", &format!("/api/rooms/{room}/messages/{seq}/recall"), Some(&bob), None).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+
+    let (s, v) = t.call("POST", &format!("/api/rooms/{room}/messages/{seq}/recall"), Some(&amy), None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["recalled"], true);
+    assert_eq!(v["body"], "");
+
+    let (s, v) = t.call("GET", &format!("/api/rooms/{room}/messages"), Some(&bob), None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let recalled = v["messages"].as_array().unwrap().iter().find(|m| m["seq"] == seq).unwrap();
+    assert_eq!(recalled["recalled"], true);
+    assert_eq!(recalled["body"], "");
 }
 
 #[tokio::test]

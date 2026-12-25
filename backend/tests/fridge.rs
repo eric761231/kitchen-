@@ -195,7 +195,7 @@ async fn owner_can_take_keep_and_undo() {
 
     // 超過兩分鐘就不能復原
     act(&t, &amy, &item, "take", None).await;
-    sqlx::query("UPDATE fridge_items SET ended_at = ?1").bind(chrono::Utc::now() - chrono::Duration::minutes(3)).execute(&t.db).await.unwrap();
+    sqlx::query("UPDATE fridge_items SET ended_at = ?").bind(kitchen_backend::db::ts(chrono::Utc::now() - chrono::Duration::minutes(3))).execute(&t.db).await.unwrap();
     assert_eq!(act(&t, &amy, &item, "undo", None).await.0, StatusCode::CONFLICT);
 }
 
@@ -286,7 +286,7 @@ async fn stale_drafts_are_purged_with_their_photos() {
     let old = draft(&t, &amy).await;
     let fresh = draft(&t, &amy).await;
     let id: uuid::Uuid = old["id"].as_str().unwrap().parse().unwrap();
-    sqlx::query("UPDATE fridge_items SET created_at = ?1 WHERE id = ?2").bind(chrono::Utc::now() - chrono::Duration::hours(25)).bind(id).execute(&t.db).await.unwrap();
+    sqlx::query("UPDATE fridge_items SET created_at = ? WHERE id = ?").bind(kitchen_backend::db::ts(chrono::Utc::now() - chrono::Duration::hours(25))).bind(kitchen_backend::db::id(id)).execute(&t.db).await.unwrap();
 
     fridge::sweep(&t.state, Local::now().with_hour(3).unwrap()).await.unwrap();
     let files = |item: &Value| t.state.config.media_dir.join(format!("{}.jpg", item["image_id"].as_str().unwrap())).exists();
@@ -331,8 +331,8 @@ async fn archive_lists_taken_and_discarded_items_newest_first() {
     let milk = register(&t, &amy, "牛奶", in_days(5)).await;
     register(&t, &amy, "起司", in_days(9)).await; // 還在冰箱：不在歸檔
     act(&t, &amy, &yogurt, "take", None).await;
-    sqlx::query("UPDATE fridge_items SET ended_at = ?1 WHERE name = '優格'").bind(chrono::Utc::now() - chrono::Duration::hours(1)).execute(&t.db).await.unwrap();
-    sqlx::query("UPDATE fridge_items SET expire_on = ?1 WHERE name = '牛奶'").bind(in_days(-1)).execute(&t.db).await.unwrap();
+    sqlx::query("UPDATE fridge_items SET ended_at = ? WHERE name = '優格'").bind(kitchen_backend::db::ts(chrono::Utc::now() - chrono::Duration::hours(1))).execute(&t.db).await.unwrap();
+    sqlx::query("UPDATE fridge_items SET expire_on = ? WHERE name = '牛奶'").bind(kitchen_backend::db::day(in_days(-1))).execute(&t.db).await.unwrap();
     assert_eq!(act(&t, &bob, &milk, "discard", None).await.0, StatusCode::OK);
 
     // 所有同事都看得到；最近處理的在前，並帶有處理的人
@@ -363,7 +363,7 @@ async fn archive_lists_taken_and_discarded_items_newest_first() {
 }
 
 async fn item_status(t: &TestApp, id: &str) -> String {
-    sqlx::query_as::<_, (String,)>("SELECT status FROM fridge_items WHERE id = ?1").bind(uuid::Uuid::parse_str(id).unwrap()).fetch_one(&t.db).await.unwrap().0
+    sqlx::query_as::<_, (String,)>("SELECT status FROM fridge_items WHERE id = ?").bind(kitchen_backend::db::id(uuid::Uuid::parse_str(id).unwrap())).fetch_one(&t.db).await.unwrap().0
 }
 
 #[tokio::test]

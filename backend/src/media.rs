@@ -103,6 +103,13 @@ pub struct ImageQuery {
 
 /// 目前唯一的聊天室是全員群組，登入者都能看；日後加自訂群組時要在這裡檢查成員資格。
 pub async fn get_image(State(state): State<AppState>, _user: AuthUser, Path(id): Path<Uuid>, Query(q): Query<ImageQuery>) -> AppResult<impl IntoResponse> {
+    let recalled: Option<(i64,)> = sqlx::query_as("SELECT 1 FROM messages WHERE image_id = ? AND recalled_at IS NOT NULL")
+        .bind(crate::db::id(id))
+        .fetch_optional(&state.db)
+        .await?;
+    if recalled.is_some() {
+        return Err(AppError::NotFound);
+    }
     let bytes = tokio::fs::read(file(&state.config.media_dir, id, q.thumb)).await.map_err(|_| AppError::NotFound)?;
     Ok(([(header::CONTENT_TYPE, "image/jpeg"), (header::CACHE_CONTROL, "private, max-age=31536000, immutable")], bytes))
 }
