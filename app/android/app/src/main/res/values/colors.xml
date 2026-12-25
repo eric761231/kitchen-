@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 與 app/lib/theme.dart 的 kInk 對齊 -->
+    <color name="ink">#111215</color>
+</resources>

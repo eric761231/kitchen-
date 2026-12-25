@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api.dart';
 import '../theme.dart';
+import 'install_sheet.dart';
 import 'widgets.dart';
 
 class LoginPage extends StatefulWidget {
@@ -120,6 +121,8 @@ class _LoginPageState extends State<LoginPage> {
                         icon: _busy ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.login),
                         label: const Text('登入'),
                       ),
+                      const SizedBox(height: Space.md),
+                      const InstallButton(),
                     ],
                   ),
                 ),

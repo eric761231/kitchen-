@@ -1,9 +1,11 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../api.dart';
 import '../chat/chat_store.dart';
 import '../push/push_controller.dart';
 import '../theme.dart';
+import 'install_sheet.dart';
 import 'widgets.dart';
 
 /// 設定：個人資料（名稱、員工編號）、密碼、通知、登出。
@@ -16,7 +18,7 @@ class SettingsPage extends StatelessWidget {
 
   static const _pushNotes = {
     PushStatus.checking: '檢查中…',
-    PushStatus.unsupported: '這個瀏覽器不支援通知',
+    PushStatus.unsupported: kIsWeb ? '這個瀏覽器不支援通知' : '這台裝置目前無法開啟通知',
     PushStatus.needsInstall: '先用 Safari「分享」→「加入主畫面」，再從圖示開啟 App',
     PushStatus.blocked: '通知被封鎖了，請到手機設定允許「飽胃站」的通知',
     PushStatus.off: '已關閉',
@@ -124,6 +126,18 @@ class SettingsPage extends StatelessWidget {
                 ],
               ),
             ),
+            if (showInstallButton) ...[
+              const SizedBox(height: Space.lg),
+              DarkCard(
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  leading: const InstallGlyph(),
+                  title: const Text('安裝到手機'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => openInstallHelp(context),
+                ),
+              ),
+            ],
             const SizedBox(height: Space.lg),
             DarkCard(
               clipBehavior: Clip.antiAlias,
